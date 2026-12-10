@@ -1,1 +1,252 @@
 <!-- STEM AI - Interface Web -->
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="theme-color" content="#090d18">
+    <meta name="description" content="STEM AI - Votre intelligence artificielle personnelle.">
+
+    <title>STEM AI — Intelligence artificielle</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+
+<body>
+
+<div class="app-container">
+
+    <!-- MENU LATERAL -->
+    <aside class="sidebar" id="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">S</div>
+            <div class="brand-name">
+                <strong>STEM AI</strong>
+                <span>INTELLIGENCE PLATFORM</span>
+            </div>
+            <button class="close-sidebar" id="closeSidebar">×</button>
+        </div>
+
+        <button class="new-chat-btn" id="newChatBtn">
+            <span>＋</span> Nouvelle conversation
+        </button>
+
+        <div class="sidebar-section">
+            <p class="section-label">ESPACE DE TRAVAIL</p>
+
+            <button class="sidebar-link active" data-view="chat">
+                <span>◈</span> Assistant IA
+            </button>
+
+            <button class="sidebar-link" data-view="history">
+                <span>◷</span> Historique
+            </button>
+
+            <button class="sidebar-link" data-view="memory">
+                <span>◎</span> Mémoire
+            </button>
+
+            <button class="sidebar-link" data-view="explore">
+                <span>✧</span> Explorer STEM
+            </button>
+        </div>
+
+        <div class="sidebar-section">
+            <p class="section-label">MON COMPTE</p>
+
+            <button class="sidebar-link" data-view="subscription">
+                <span>◇</span> Abonnement
+            </button>
+
+            <button class="sidebar-link" data-view="settings">
+                <span>⚙</span> Paramètres
+            </button>
+        </div>
+
+        <div class="sidebar-bottom">
+
+            <div class="plan-card">
+                <div class="plan-top">
+                    <span>Votre formule</span>
+                    <span class="plan-badge">FREE</span>
+                </div>
+                <p>Découvrez les possibilités de STEM AI.</p>
+                <button id="upgradeBtn">Découvrir les offres →</button>
+            </div>
+
+            <div class="profile">
+                <div class="avatar" id="userAvatar">U</div>
+                <div class="profile-info">
+                    <strong id="userName">Utilisateur</strong>
+                    <span id="userEmail">Compte STEM AI</span>
+                </div>
+                <button id="profileMenu" aria-label="Profil">⋮</button>
+            </div>
+
+        </div>
+
+    </aside>
+
+    <!-- CONTENU PRINCIPAL -->
+    <main class="main-content">
+
+        <header class="topbar">
+
+            <div class="topbar-left">
+                <button id="menuToggle" class="menu-toggle">☰</button>
+
+                <div class="mobile-brand">
+                    <strong>STEM AI</strong>
+                </div>
+
+                <div class="page-title" id="pageTitle">
+                    Assistant IA
+                </div>
+            </div>
+
+            <div class="topbar-right">
+                <div class="connection-status">
+                    <span class="status-dot"></span>
+                    <span id="connectionStatus">STEM AI</span>
+                </div>
+                <button class="icon-button" id="themeToggle" title="Changer le thème">◐</button>
+            </div>
+
+        </header>
+
+        <!-- VUE ASSISTANT -->
+        <section class="chat-view" id="chatView">
+
+            <div class="welcome-screen" id="welcomeScreen">
+
+                <div class="welcome-logo">
+                    <div class="logo-glow">S</div>
+                </div>
+
+                <p class="welcome-eyebrow">VOTRE INTELLIGENCE ARTIFICIELLE</p>
+
+                <h1>
+                    L'intelligence au service de vos
+                    <span>idées.</span>
+                </h1>
+
+                <p class="welcome-description">
+                    Bienvenue sur STEM AI. Posez vos questions,
+                    développez vos projets et explorez de nouvelles possibilités.
+                </p>
+
+                <div class="suggestions">
+
+                    <button class="suggestion-card" data-prompt="Présente-moi STEM AI et ses fonctionnalités.">
+                        <span class="suggestion-icon">✧</span>
+                        <strong>Découvrir STEM AI</strong>
+                        <small>Découvrir mon assistant intelligent</small>
+                    </button>
+
+                    <button class="suggestion-card" data-prompt="Aide-moi à apprendre la programmation Python.">
+                        <span class="suggestion-icon">⌘</span>
+                        <strong>Apprendre à coder</strong>
+                        <small>Programmer et progresser</small>
+                    </button>
+
+                    <button class="suggestion-card" data-prompt="Aide-moi à développer une idée de projet innovant.">
+                        <span class="suggestion-icon">◇</span>
+                        <strong>Développer un projet</strong>
+                        <small>Transformer une idée en projet</small>
+                    </button>
+
+                    <button class="suggestion-card" data-prompt="Explique-moi une nouvelle technologie intéressante.">
+                        <span class="suggestion-icon">◎</span>
+                        <strong>Explorer la technologie</strong>
+                        <small>Comprendre les innovations</small>
+                    </button>
+
+                </div>
+
+            </div>
+
+            <!-- MESSAGES -->
+            <div class="messages-container" id="messagesContainer"></div>
+
+            <!-- INDICATEUR DE GENERATION -->
+            <div class="typing-indicator" id="typingIndicator" hidden>
+                <div class="typing-avatar">S</div>
+                <div class="typing-dots">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </div>
+                <small>STEM AI réfléchit...</small>
+            </div>
+
+            <!-- ZONE DE SAISIE -->
+            <div class="composer-wrapper">
+
+                <form id="chatForm" class="composer">
+
+                    <textarea
+                        id="messageInput"
+                        placeholder="Posez votre question à STEM AI..."
+                        rows="1"
+                        maxlength="10000"
+                        required
+                    ></textarea>
+
+                    <div class="composer-toolbar">
+
+                        <div class="composer-tools">
+                            <button type="button" class="tool-button" id="attachBtn" title="Joindre un fichier">
+                                ＋
+                            </button>
+
+                            <button type="button" class="tool-button" id="voiceBtn" title="Saisie vocale">
+                                ♩
+                            </button>
+
+                            <span class="composer-hint">STEM AI peut faire des erreurs.</span>
+                        </div>
+
+                        <button type="submit" class="send-button" id="sendBtn" title="Envoyer">
+                            ↑
+                        </button>
+
+                    </div>
+
+                </form>
+
+                <p class="footer-note">
+                    Propulsé par <strong>STEM AI</strong> · Une intelligence, plusieurs possibilités.
+                </p>
+
+            </div>
+
+        </section>
+
+        <!-- VUE SECONDAIRE -->
+        <section class="secondary-view" id="secondaryView" hidden>
+            <div class="secondary-content">
+                <div class="secondary-icon">◈</div>
+                <h2 id="secondaryTitle">Bienvenue sur STEM AI</h2>
+                <p id="secondaryDescription">
+                    Votre espace personnel intelligent.
+                </p>
+            </div>
+        </section>
+
+    </main>
+
+</div>
+
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+<script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+
+</body>
+              </html>
+              
