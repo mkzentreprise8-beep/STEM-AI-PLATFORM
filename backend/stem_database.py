@@ -1,0 +1,1591 @@
+
+# ==========================================================
+# STEM AI - DATABASE
+# VERSION 2.4.0
+# SQLite LOCAL + PostgreSQL RENDER
+# Compatible STEM BRAIN 2.2.x / 2.3.0
+# Compatible STEM API 1.5.0
+# ==========================================================
+
+import os
+import sqlite3
+import threading
+
+from functools import wraps
+from datetime import datetime, timedelta, date
+
+
+# ==========================================================
+# 1. CONFIGURATION
+# ==========================================================
+
+DATABASE = "stem_users.db"
+
+ADMIN_WHATSAPP_ID = os.getenv(
+    "ADMIN_WHATSAPP_ID",
+    "0981588571"
+)
+
+CURRENCIES = ("USD", "CDF", "EUR")
+PLANS = ("FREE", "PLUS", "PREMIUM", "PRO")
+
+PLAN_DURATIONS = {
+    "FREE": (0,),
+    "PLUS": (7, 14),
+    "PREMIUM": (30,),
+    "PRO": (30,)
+}
+
+MAX_MEMORY_KEY_LENGTH = 100
+MAX_MEMORY_VALUE_LENGTH = 2000
+
+
+# ==========================================================
+# 2. SYNCHRONISATION
+# ==========================================================
+
+def synchronized(function):
+
+    @wraps(function)
+    def wrapper(self, *args, **kwargs):
+
+        with self.lock:
+            return function(self, *args, **kwargs)
+
+    return wrapper
+
+
+# ==========================================================
+# 3. DATABASE
+# ==========================================================
+
+class StemDatabase:
+
+    def __init__(self, database=None):
+
+        self.lock = threading.RLock()
+        self.conn = None
+
+        self.database_url = (
+            os.getenv("DATABASE_URL", "").strip()
+            if database is None
+            else str(database).strip()
+        )
+
+        self.is_postgres = (
+            self.database_url.startswith("postgres://")
+            or self.database_url.startswith("postgresql://")
+        )
+
+        if self.is_postgres:
+
+            try:
+
+                import psycopg
+                from psycopg.rows import dict_row
+
+                url = self.database_url.replace(
+                    "postgres://",
+                    "postgresql://",
+                    1
+                )
+
+                self.conn = psycopg.connect(
+                    url,
+                    row_factory=dict_row,
+                    connect_timeout=15
+                )
+
+            except ImportError as erreur:
+
+                raise RuntimeError(
+                    "Installe psycopg[binary] pour PostgreSQL."
+                ) from erreur
+
+        else:
+
+            chemin = (
+                database
+                if database and not database.startswith(
+                    ("postgres://", "postgresql://")
+                )
+                else DATABASE
+            )
+
+            self.conn = sqlite3.connect(
+                chemin,
+                timeout=30,
+                check_same_thread=False
+            )
+
+            self.conn.row_factory = sqlite3.Row
+
+            self.conn.execute("PRAGMA foreign_keys = ON")
+            self.conn.execute("PRAGMA busy_timeout = 30000")
+            self.conn.execute("PRAGMA journal_mode = WAL")
+
+        self.create_tables()
+
+    # ======================================================
+    # 4. OUTILS INTERNES
+    # ======================================================
+
+    def _execute(self, sql, params=()):
+
+        if self.conn is None:
+            raise RuntimeError("Base de données fermée.")
+
+        if self.is_postgres:
+            sql = sql.replace("?", "%s")
+
+        return self.conn.execute(sql, params)
+
+    def _commit(self):
+        self.conn.commit()
+
+    def _rollback(self):
+        if self.conn:
+            self.conn.rollback()
+
+    def _dict(self, row):
+        return dict(row) if row is not None else None
+
+    def _rows(self, rows):
+        return [dict(row) for row in rows]
+
+    @staticmethod
+    def _now():
+        return datetime.now().isoformat()
+
+    @staticmethod
+    def _validate_user_id(user_id):
+
+        if user_id is None:
+            raise ValueError("Identifiant utilisateur obligatoire.")
+
+        try:
+            user_id = int(user_id)
+        except (TypeError, ValueError):
+            raise ValueError("Identifiant utilisateur invalide.")
+
+        if user_id <= 0:
+            raise ValueError("Identifiant utilisateur invalide.")
+
+        return user_id
+
+    # ======================================================
+    # 5. CRÉATION ET MIGRATION DES TABLES
+    # ======================================================
+
+    @synchronized
+    def create_tables(self):
+
+        if self.is_postgres:
+            id_type = "BIGSERIAL PRIMARY KEY"
+            foreign_id = "BIGINT"
+        else:
+            id_type = "INTEGER PRIMARY KEY AUTOINCREMENT"
+            foreign_id = "INTEGER"
+
+        tables = [
+
+            f"""
+            CREATE TABLE IF NOT EXISTS users (
+                id {id_type},
+                whatsapp_id TEXT UNIQUE NOT NULL,
+                display_name TEXT,
+                email TEXT,
+                password_hash TEXT,
+                role TEXT DEFAULT 'user',
+                status TEXT DEFAULT 'active',
+                created_at TEXT NOT NULL
+            )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS conversations (
+                id {id_type},
+                external_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(external_id, kind)
+            )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS messages (
+                id {id_type},
+                conversation_id {foreign_id} NOT NULL,
+                user_id {foreign_id},
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+
+                FOREIGN KEY(conversation_id)
+                    REFERENCES conversations(id)
+                    ON DELETE CASCADE,
+
+                FOREIGN KEY(user_id)
+                    REFERENCES users(id)
+                    ON DELETE CASCADE
+            )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS memories (
+                id {id_type},
+                user_id {foreign_id} NOT NULL,
+                memory_key TEXT NOT NULL,
+                memory_value TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+
+                FOREIGN KEY(user_id)
+                    REFERENCES users(id)
+                    ON DELETE CASCADE,
+
+                UNIQUE(user_id, memory_key)
+            )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS subscriptions (
+                id {id_type},
+                user_id {foreign_id} NOT NULL UNIQUE,
+                plan TEXT DEFAULT 'FREE',
+                status TEXT DEFAULT 'active',
+                currency TEXT,
+                start_date TEXT,
+                end_date TEXT,
+                duration_days INTEGER DEFAULT 0,
+
+                FOREIGN KEY(user_id)
+                    REFERENCES users(id)
+                    ON DELETE CASCADE
+            )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS usage (
+                id {id_type},
+                user_id {foreign_id} NOT NULL,
+                usage_date TEXT NOT NULL,
+                message_count INTEGER DEFAULT 0,
+
+                FOREIGN KEY(user_id)
+                    REFERENCES users(id)
+                    ON DELETE CASCADE,
+
+                UNIQUE(user_id, usage_date)
+            )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS payments (
+                id {id_type},
+                user_id {foreign_id} NOT NULL,
+                amount REAL NOT NULL,
+                currency TEXT NOT NULL,
+                payment_method TEXT,
+                reference TEXT UNIQUE,
+                status TEXT DEFAULT 'pending',
+                created_at TEXT NOT NULL,
+                duration_days INTEGER DEFAULT 30,
+                plan TEXT NOT NULL DEFAULT 'UNKNOWN',
+
+                FOREIGN KEY(user_id)
+                    REFERENCES users(id)
+                    ON DELETE CASCADE
+            )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                id {id_type},
+                user_id {foreign_id} NOT NULL,
+                jti TEXT NOT NULL UNIQUE,
+                expires_at TEXT NOT NULL,
+                revoked_at TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(user_id)
+                    REFERENCES users(id)
+                    ON DELETE CASCADE
+            )
+            """
+        ]
+
+        try:
+
+            for sql in tables:
+                self._execute(sql)
+
+            indexes = [
+
+                """
+                CREATE INDEX IF NOT EXISTS idx_messages_conversation
+                ON messages(conversation_id, id)
+                """,
+
+                """
+                CREATE INDEX IF NOT EXISTS idx_memories_user
+                ON memories(user_id)
+                """,
+
+                """
+                CREATE INDEX IF NOT EXISTS idx_payments_status
+                ON payments(status)
+                """,
+
+                """
+                CREATE INDEX IF NOT EXISTS idx_usage_date
+                ON usage(usage_date)
+                """
+            ]
+
+            for sql in indexes:
+                self._execute(sql)
+
+            if self.is_postgres:
+
+                self._execute("""
+                    ALTER TABLE payments
+                    ADD COLUMN IF NOT EXISTS plan
+                    TEXT NOT NULL DEFAULT 'UNKNOWN'
+                """)
+
+                self._execute("""
+                    ALTER TABLE payments
+                    ADD COLUMN IF NOT EXISTS duration_days
+                    INTEGER DEFAULT 30
+                """)
+
+                self._execute("""
+                    ALTER TABLE subscriptions
+                    ADD COLUMN IF NOT EXISTS duration_days
+                    INTEGER DEFAULT 0
+                """)
+
+            else:
+
+                migrations = {
+                    "payments": {
+                        "plan": (
+                            "TEXT NOT NULL DEFAULT 'UNKNOWN'"
+                        ),
+                        "duration_days": "INTEGER DEFAULT 30"
+                    },
+                    "subscriptions": {
+                        "duration_days": "INTEGER DEFAULT 0"
+                    }
+                }
+
+                for table, columns in migrations.items():
+
+                    existing = {
+                        row["name"]
+                        for row in self._execute(
+                            f"PRAGMA table_info({table})"
+                        ).fetchall()
+                    }
+
+                    for column, definition in columns.items():
+
+                        if column not in existing:
+
+                            self._execute(
+                                f"ALTER TABLE {table} "
+                                f"ADD COLUMN {column} {definition}"
+                            )
+
+            # Migration de sécurité : comptes e-mail et sessions.
+            if self.is_postgres:
+                self._execute("""
+                    ALTER TABLE users
+                    ADD COLUMN IF NOT EXISTS email TEXT
+                """)
+                self._execute("""
+                    ALTER TABLE users
+                    ADD COLUMN IF NOT EXISTS password_hash TEXT
+                """)
+            else:
+                existing_users_columns = {
+                    row["name"]
+                    for row in self._execute(
+                        "PRAGMA table_info(users)"
+                    ).fetchall()
+                }
+                if "email" not in existing_users_columns:
+                    self._execute(
+                        "ALTER TABLE users ADD COLUMN email TEXT"
+                    )
+                if "password_hash" not in existing_users_columns:
+                    self._execute(
+                        "ALTER TABLE users ADD COLUMN password_hash TEXT"
+                    )
+
+            self._execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower
+                ON users(LOWER(email))
+            """)
+            self._execute("""
+                CREATE INDEX IF NOT EXISTS idx_auth_sessions_user
+                ON auth_sessions(user_id, expires_at)
+            """)
+
+            self._commit()
+
+        except Exception:
+            self._rollback()
+            raise
+
+    # ======================================================
+    # 6. UTILISATEURS
+    # ======================================================
+
+    @synchronized
+    def create_user(self, whatsapp_id, name="Utilisateur"):
+
+        whatsapp_id = str(whatsapp_id or "").strip()
+        name = str(name or "Utilisateur").strip()
+
+        if not whatsapp_id:
+            raise ValueError("Identifiant utilisateur obligatoire.")
+
+        if not name:
+            name = "Utilisateur"
+
+        try:
+
+            self._execute("""
+                INSERT INTO users
+                (whatsapp_id, display_name, created_at)
+                VALUES (?, ?, ?)
+
+                ON CONFLICT(whatsapp_id)
+                DO UPDATE SET
+                    display_name = excluded.display_name
+            """, (
+                whatsapp_id,
+                name,
+                self._now()
+            ))
+
+            user = self._execute("""
+                SELECT *
+                FROM users
+                WHERE whatsapp_id = ?
+            """, (whatsapp_id,)).fetchone()
+
+            if not user:
+                raise RuntimeError("Utilisateur introuvable.")
+
+            self._execute("""
+                INSERT INTO subscriptions
+                (user_id, plan, status)
+                VALUES (?, 'FREE', 'active')
+
+                ON CONFLICT(user_id) DO NOTHING
+            """, (user["id"],))
+
+            self._commit()
+
+            return self._dict(user)
+
+        except Exception:
+            self._rollback()
+            raise
+
+    @synchronized
+    def get_user(self, whatsapp_id):
+
+        row = self._execute("""
+            SELECT id, whatsapp_id, display_name, email, role, status, created_at
+            FROM users
+            WHERE whatsapp_id = ?
+        """, (str(whatsapp_id),)).fetchone()
+
+        return self._dict(row)
+
+    @synchronized
+    def get_user_by_id(self, user_id):
+
+        user_id = self._validate_user_id(user_id)
+
+        row = self._execute("""
+            SELECT id, whatsapp_id, display_name, email, role, status, created_at
+            FROM users
+            WHERE id = ?
+        """, (user_id,)).fetchone()
+
+        return self._dict(row)
+
+    @synchronized
+    def update_user_profile(self, user_id, display_name=None):
+
+        user_id = self._validate_user_id(user_id)
+
+        user = self.get_user_by_id(user_id)
+
+        if not user:
+            return False
+
+        if display_name is not None:
+
+            display_name = str(display_name).strip()
+
+            if not display_name:
+                raise ValueError("Nom invalide.")
+
+            self._execute("""
+                UPDATE users
+                SET display_name = ?
+                WHERE id = ?
+            """, (display_name, user_id))
+
+        self._commit()
+        return True
+
+    @synchronized
+    def get_all_users(self):
+
+        rows = self._execute("""
+            SELECT
+                users.id,
+                users.whatsapp_id,
+                users.display_name,
+                users.role,
+                users.status,
+                users.created_at,
+                subscriptions.plan,
+                subscriptions.status AS subscription_status,
+                subscriptions.end_date,
+                subscriptions.currency
+
+            FROM users
+
+            LEFT JOIN subscriptions
+            ON users.id = subscriptions.user_id
+
+            ORDER BY users.id DESC
+        """).fetchall()
+
+        return self._rows(rows)
+
+    @synchronized
+    def changer_statut_utilisateur(self, whatsapp_id, statut):
+
+        if statut not in ("active", "suspended"):
+            raise ValueError("Statut invalide.")
+
+        utilisateur = self.get_user(whatsapp_id)
+
+        if not utilisateur:
+            return False, "Utilisateur introuvable."
+
+        if (
+            utilisateur["role"] == "admin"
+            and statut == "suspended"
+        ):
+            return False, "Impossible de suspendre un administrateur."
+
+        self._execute("""
+            UPDATE users
+            SET status = ?
+            WHERE whatsapp_id = ?
+        """, (statut, whatsapp_id))
+
+        self._commit()
+
+        return True, f"Compte {statut} avec succès."
+
+    @synchronized
+    def get_user_statistics(self):
+
+        row = self._execute("""
+            SELECT
+                COUNT(*) AS total_users,
+
+                COALESCE(SUM(
+                    CASE WHEN status = 'active'
+                    THEN 1 ELSE 0 END
+                ), 0) AS active_users,
+
+                COALESCE(SUM(
+                    CASE WHEN status = 'suspended'
+                    THEN 1 ELSE 0 END
+                ), 0) AS suspended_users,
+
+                (
+                    SELECT COUNT(*) FROM subscriptions
+                    WHERE plan = 'FREE'
+                ) AS free_users,
+
+                (
+                    SELECT COUNT(*) FROM subscriptions
+                    WHERE plan = 'PLUS'
+                ) AS plus_users,
+
+                (
+                    SELECT COUNT(*) FROM subscriptions
+                    WHERE plan = 'PREMIUM'
+                ) AS premium_users,
+
+                (
+                    SELECT COUNT(*) FROM subscriptions
+                    WHERE plan = 'PRO'
+                ) AS pro_users
+
+            FROM users
+        """).fetchone()
+
+        return self._dict(row)
+
+    # ======================================================
+    # 7. CONVERSATIONS
+    # ======================================================
+
+    @synchronized
+    def get_conversation(self, external_id, kind="private"):
+
+        external_id = str(external_id or "").strip()
+        kind = str(kind or "private").strip()
+
+        if not external_id or not kind:
+            raise ValueError("Conversation invalide.")
+
+        self._execute("""
+            INSERT INTO conversations
+            (external_id, kind, created_at)
+            VALUES (?, ?, ?)
+
+            ON CONFLICT(external_id, kind)
+            DO NOTHING
+        """, (external_id, kind, self._now()))
+
+        self._commit()
+
+        row = self._execute("""
+            SELECT *
+            FROM conversations
+            WHERE external_id = ?
+            AND kind = ?
+        """, (external_id, kind)).fetchone()
+
+        return self._dict(row)
+
+    # ======================================================
+    # 8. MESSAGES ET HISTORIQUE
+    # ======================================================
+
+    @synchronized
+    def save_message(
+        self,
+        conversation_id,
+        role,
+        content,
+        user_id=None
+    ):
+
+        if not content or not str(content).strip():
+            raise ValueError("Message vide.")
+
+        if role not in ("user", "assistant", "system"):
+            raise ValueError("Rôle de message invalide.")
+
+        if user_id is not None:
+            user_id = self._validate_user_id(user_id)
+
+        self._execute("""
+            INSERT INTO messages
+            (
+                conversation_id,
+                user_id,
+                role,
+                content,
+                created_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            conversation_id,
+            user_id,
+            role,
+            str(content),
+            self._now()
+        ))
+
+        self._commit()
+        return True
+
+    @synchronized
+    def get_history(self, conversation_id, limit=10):
+
+        limit = max(1, min(int(limit), 500))
+
+        rows = self._execute("""
+            SELECT role, content
+            FROM messages
+            WHERE conversation_id = ?
+            ORDER BY id DESC
+            LIMIT ?
+        """, (conversation_id, limit)).fetchall()
+
+        return list(reversed(self._rows(rows)))
+
+    @synchronized
+    def nettoyer_conversation(self, conversation_id, user_id):
+
+        user_id = self._validate_user_id(user_id)
+
+        self._execute("""
+            DELETE FROM messages
+            WHERE conversation_id = ?
+            AND user_id = ?
+        """, (conversation_id, user_id))
+
+        self._commit()
+        return True
+
+    @synchronized
+    def delete_conversation_history(self, conversation_id, user_id):
+
+        return self.nettoyer_conversation(
+            conversation_id,
+            user_id
+        )
+
+    # ======================================================
+    # 9. MÉMOIRE PERSONNELLE
+    # ======================================================
+
+    @synchronized
+    def save_memory(self, user_id, key, value):
+
+        user_id = self._validate_user_id(user_id)
+
+        key = str(key or "").strip()
+        value = str(value or "").strip()
+
+        if not key:
+            raise ValueError("Clé mémoire obligatoire.")
+
+        if not value:
+            raise ValueError("Valeur mémoire obligatoire.")
+
+        if len(key) > MAX_MEMORY_KEY_LENGTH:
+            raise ValueError("Clé mémoire trop longue.")
+
+        if len(value) > MAX_MEMORY_VALUE_LENGTH:
+            raise ValueError("Valeur mémoire trop longue.")
+
+        if not self.get_user_by_id(user_id):
+            raise ValueError("Utilisateur introuvable.")
+
+        try:
+
+            self._execute("""
+                INSERT INTO memories
+                (
+                    user_id,
+                    memory_key,
+                    memory_value,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?)
+
+                ON CONFLICT(user_id, memory_key)
+                DO UPDATE SET
+                    memory_value = excluded.memory_value,
+                    updated_at = excluded.updated_at
+            """, (
+                user_id,
+                key,
+                value,
+                self._now()
+            ))
+
+            self._commit()
+            return True
+
+        except Exception:
+            self._rollback()
+            raise
+
+    @synchronized
+    def update_memory(self, user_id, key, value):
+
+        return self.save_memory(
+            user_id,
+            key,
+            value
+        )
+
+    @synchronized
+    def get_memories(self, user_id):
+
+        user_id = self._validate_user_id(user_id)
+
+        rows = self._execute("""
+            SELECT memory_key, memory_value, updated_at
+            FROM memories
+            WHERE user_id = ?
+            ORDER BY id
+        """, (user_id,)).fetchall()
+
+        return self._rows(rows)
+
+    @synchronized
+    def get_memory(self, user_id, key):
+
+        user_id = self._validate_user_id(user_id)
+
+        row = self._execute("""
+            SELECT memory_key, memory_value, updated_at
+            FROM memories
+            WHERE user_id = ?
+            AND memory_key = ?
+        """, (user_id, key)).fetchone()
+
+        return self._dict(row)
+
+    @synchronized
+    def delete_memory(self, user_id, key):
+
+        user_id = self._validate_user_id(user_id)
+
+        resultat = self._execute("""
+            DELETE FROM memories
+            WHERE user_id = ?
+            AND memory_key = ?
+        """, (user_id, str(key).strip()))
+
+        self._commit()
+        return resultat.rowcount > 0
+
+    @synchronized
+    def delete_all_memories(self, user_id):
+
+        user_id = self._validate_user_id(user_id)
+
+        self._execute("""
+            DELETE FROM memories
+            WHERE user_id = ?
+        """, (user_id,))
+
+        self._commit()
+        return True
+
+    # ======================================================
+    # 10. ABONNEMENTS
+    # ======================================================
+
+    @synchronized
+    def get_subscription(self, user_id):
+
+        user_id = self._validate_user_id(user_id)
+
+        row = self._execute("""
+            SELECT *
+            FROM subscriptions
+            WHERE user_id = ?
+        """, (user_id,)).fetchone()
+
+        return self._dict(row)
+
+    @synchronized
+    def change_plan(
+        self,
+        user_id,
+        plan,
+        currency=None,
+        duration_days=None
+    ):
+
+        user_id = self._validate_user_id(user_id)
+        plan = str(plan).upper()
+
+        if plan not in PLANS:
+            raise ValueError("Formule inconnue.")
+
+        if (
+            currency is not None
+            and currency not in CURRENCIES
+        ):
+            raise ValueError("Monnaie non autorisée.")
+
+        if duration_days is None:
+
+            duration_days = {
+                "FREE": 0,
+                "PLUS": 7,
+                "PREMIUM": 30,
+                "PRO": 30
+            }[plan]
+
+        duration_days = int(duration_days)
+
+        if duration_days not in PLAN_DURATIONS[plan]:
+            raise ValueError("Durée invalide pour ce forfait.")
+
+        maintenant = datetime.now()
+
+        debut = (
+            maintenant.isoformat()
+            if plan != "FREE"
+            else None
+        )
+
+        fin = (
+            (maintenant + timedelta(days=duration_days)).isoformat()
+            if duration_days > 0
+            else None
+        )
+
+        self._execute("""
+            INSERT INTO subscriptions
+            (
+                user_id,
+                plan,
+                status,
+                currency,
+                start_date,
+                end_date,
+                duration_days
+            )
+            VALUES (?, ?, 'active', ?, ?, ?, ?)
+
+            ON CONFLICT(user_id)
+            DO UPDATE SET
+                plan = excluded.plan,
+                status = 'active',
+                currency = excluded.currency,
+                start_date = excluded.start_date,
+                end_date = excluded.end_date,
+                duration_days = excluded.duration_days
+        """, (
+            user_id,
+            plan,
+            currency,
+            debut,
+            fin,
+            duration_days
+        ))
+
+        self._commit()
+        return self.get_subscription(user_id)
+
+    @synchronized
+    def verifier_abonnements_expires(self):
+
+        maintenant = self._now()
+
+        resultat = self._execute("""
+            UPDATE subscriptions
+            SET plan = 'FREE',
+                currency = NULL,
+                start_date = NULL,
+                end_date = NULL,
+                duration_days = 0
+
+            WHERE plan IN ('PLUS', 'PREMIUM', 'PRO')
+            AND status = 'active'
+            AND end_date IS NOT NULL
+            AND end_date <= ?
+        """, (maintenant,))
+
+        self._commit()
+        return resultat.rowcount
+
+    # ======================================================
+    # 11. QUOTAS ET UTILISATION
+    # ======================================================
+
+    @synchronized
+    def add_usage(self, user_id):
+
+        user_id = self._validate_user_id(user_id)
+        today = date.today().isoformat()
+
+        self._execute("""
+            INSERT INTO usage
+            (
+                user_id,
+                usage_date,
+                message_count
+            )
+            VALUES (?, ?, 1)
+
+            ON CONFLICT(user_id, usage_date)
+            DO UPDATE SET
+                message_count = usage.message_count + 1
+        """, (user_id, today))
+
+        self._commit()
+        return self.get_usage(user_id)
+
+    @synchronized
+    def get_usage(self, user_id):
+
+        user_id = self._validate_user_id(user_id)
+        today = date.today().isoformat()
+
+        row = self._execute("""
+            SELECT message_count
+            FROM usage
+            WHERE user_id = ?
+            AND usage_date = ?
+        """, (user_id, today)).fetchone()
+
+        return row["message_count"] if row else 0
+
+    @synchronized
+    def get_daily_usage_report(self):
+
+        today = date.today().isoformat()
+
+        rows = self._execute("""
+            SELECT
+                users.id,
+                users.display_name,
+                users.whatsapp_id,
+                subscriptions.plan,
+
+                COALESCE(
+                    usage.message_count,
+                    0
+                ) AS message_count
+
+            FROM users
+
+            LEFT JOIN subscriptions
+            ON users.id = subscriptions.user_id
+
+            LEFT JOIN usage
+            ON users.id = usage.user_id
+            AND usage.usage_date = ?
+
+            ORDER BY message_count DESC
+        """, (today,)).fetchall()
+
+        return self._rows(rows)
+
+    # ======================================================
+    # 12. PAIEMENTS
+    # ======================================================
+
+    @synchronized
+    def create_payment(
+        self,
+        user_id,
+        amount,
+        currency,
+        reference,
+        method=None,
+        plan=None,
+        duration_days=30
+    ):
+
+        user_id = self._validate_user_id(user_id)
+        currency = str(currency).upper()
+        plan = str(plan or "").upper()
+        reference = str(reference or "").strip()
+        duration_days = int(duration_days)
+        amount = float(amount)
+
+        if currency not in CURRENCIES:
+            raise ValueError("Monnaie invalide.")
+
+        if amount <= 0:
+            raise ValueError("Montant invalide.")
+
+        if plan not in ("PLUS", "PREMIUM", "PRO"):
+            raise ValueError("Forfait invalide.")
+
+        if duration_days not in PLAN_DURATIONS[plan]:
+            raise ValueError("Durée invalide.")
+
+        if not reference:
+            raise ValueError("Référence obligatoire.")
+
+        if not self.get_user_by_id(user_id):
+            raise ValueError("Utilisateur introuvable.")
+
+        try:
+
+            self._execute("""
+                INSERT INTO payments
+                (
+                    user_id,
+                    amount,
+                    currency,
+                    payment_method,
+                    reference,
+                    status,
+                    created_at,
+                    plan,
+                    duration_days
+                )
+                VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+            """, (
+                user_id,
+                amount,
+                currency,
+                method,
+                reference,
+                self._now(),
+                plan,
+                duration_days
+            ))
+
+            self._commit()
+            return self.get_payment_by_reference(reference)
+
+        except Exception:
+            self._rollback()
+            raise
+
+    @synchronized
+    def get_payment_by_reference(self, reference):
+
+        row = self._execute("""
+            SELECT *
+            FROM payments
+            WHERE reference = ?
+        """, (str(reference),)).fetchone()
+
+        return self._dict(row)
+
+    @synchronized
+    def get_pending_payments(self):
+
+        rows = self._execute("""
+            SELECT
+                payments.*,
+                users.whatsapp_id,
+                users.display_name
+
+            FROM payments
+
+            LEFT JOIN users
+            ON payments.user_id = users.id
+
+            WHERE payments.status = 'pending'
+
+            ORDER BY payments.created_at ASC
+        """).fetchall()
+
+        return self._rows(rows)
+
+    @synchronized
+    def get_all_payments(self, limit=100):
+
+        limit = max(1, min(int(limit), 1000))
+
+        rows = self._execute("""
+            SELECT
+                payments.*,
+                users.whatsapp_id,
+                users.display_name
+
+            FROM payments
+
+            LEFT JOIN users
+            ON payments.user_id = users.id
+
+            ORDER BY payments.id DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+
+        return self._rows(rows)
+
+    @synchronized
+    def valider_paiement(self, reference):
+
+        try:
+
+            if self.is_postgres:
+
+                with self.conn.transaction():
+
+                    return self._valider_paiement_transaction(
+                        reference
+                    )
+
+            self._execute("BEGIN IMMEDIATE")
+
+            resultat = self._valider_paiement_transaction(
+                reference
+            )
+
+            if resultat[0]:
+                self._commit()
+            else:
+                self._rollback()
+
+            return resultat
+
+        except Exception:
+            self._rollback()
+            raise
+
+    def _valider_paiement_transaction(self, reference):
+
+        if self.is_postgres:
+
+            paiement = self._execute("""
+                SELECT *
+                FROM payments
+                WHERE reference = ?
+                FOR UPDATE
+            """, (reference,)).fetchone()
+
+        else:
+
+            paiement = self.get_payment_by_reference(reference)
+
+        if not paiement:
+            return False, "Paiement introuvable."
+
+        if paiement["status"] != "pending":
+            return False, "Paiement déjà traité."
+
+        plan = paiement["plan"]
+        user_id = paiement["user_id"]
+        currency = paiement["currency"]
+        duration_days = int(paiement["duration_days"])
+
+        if plan not in ("PLUS", "PREMIUM", "PRO"):
+            return False, "Forfait invalide."
+
+        if duration_days not in PLAN_DURATIONS[plan]:
+            return False, "Durée invalide."
+
+        maintenant = datetime.now()
+
+        debut = maintenant.isoformat()
+
+        fin = (
+            maintenant + timedelta(days=duration_days)
+        ).isoformat()
+
+        resultat = self._execute("""
+            UPDATE payments
+            SET status = 'paid'
+            WHERE reference = ?
+            AND status = 'pending'
+        """, (reference,))
+
+        if resultat.rowcount != 1:
+            return False, "Paiement déjà traité."
+
+        resultat = self._execute("""
+            UPDATE subscriptions
+            SET plan = ?,
+                currency = ?,
+                status = 'active',
+                start_date = ?,
+                end_date = ?,
+                duration_days = ?
+
+            WHERE user_id = ?
+        """, (
+            plan,
+            currency,
+            debut,
+            fin,
+            duration_days,
+            user_id
+        ))
+
+        if resultat.rowcount != 1:
+            raise RuntimeError(
+                "Abonnement introuvable pour ce paiement."
+            )
+
+        return True, (
+            f"Forfait {plan} activé pour "
+            f"{duration_days} jours."
+        )
+
+    # ======================================================
+    # 13. TABLEAU DE BORD COMMERCIAL
+    # ======================================================
+
+    @synchronized
+    def get_business_dashboard(self):
+
+        revenus = self._execute("""
+            SELECT currency, SUM(amount) AS total
+            FROM payments
+            WHERE status = 'paid'
+            GROUP BY currency
+        """).fetchall()
+
+        paiements_attente = self._execute("""
+            SELECT
+                COUNT(*) AS nombre,
+                currency,
+                SUM(amount) AS total
+            FROM payments
+            WHERE status = 'pending'
+            GROUP BY currency
+        """).fetchall()
+
+        abonnements = self._execute("""
+            SELECT plan, COUNT(*) AS nombre
+            FROM subscriptions
+            WHERE status = 'active'
+            AND plan IN ('PLUS', 'PREMIUM', 'PRO')
+            GROUP BY plan
+        """).fetchall()
+
+        total_transactions = self._execute("""
+            SELECT COUNT(*) AS nombre
+            FROM payments
+            WHERE status = 'paid'
+        """).fetchone()
+
+        return {
+            "revenus": self._rows(revenus),
+            "paiements_attente": self._rows(paiements_attente),
+            "abonnements": self._rows(abonnements),
+            "total_transactions": total_transactions["nombre"]
+        }
+
+    # ======================================================
+    # 14. ADMINISTRATION
+    # ======================================================
+
+    @synchronized
+    def promouvoir_admin(self, whatsapp_id):
+
+        whatsapp_id = str(whatsapp_id).strip()
+
+        if whatsapp_id != ADMIN_WHATSAPP_ID:
+            return False
+
+        self._execute("""
+            UPDATE users
+            SET role = 'admin'
+            WHERE whatsapp_id = ?
+        """, (whatsapp_id,))
+
+        self._commit()
+        return True
+
+
+    # ======================================================
+    # 14B. AUTHENTIFICATION DES COMPTES APPLICATION
+    # ======================================================
+
+    @synchronized
+    def create_app_user(self, email, password_hash, display_name):
+        email = str(email or "").strip().lower()
+        display_name = str(display_name or "").strip()
+        password_hash = str(password_hash or "").strip()
+
+        if not email or not password_hash or not display_name:
+            raise ValueError("Informations de compte incomplètes.")
+
+        whatsapp_id = "APP:" + email
+
+        try:
+            self._execute("""
+                INSERT INTO users
+                    (whatsapp_id, display_name, email, password_hash, created_at)
+                VALUES (?, ?, ?, ?, ?)
+            """, (
+                whatsapp_id,
+                display_name,
+                email,
+                password_hash,
+                self._now()
+            ))
+
+            user = self._execute("""
+                SELECT id, whatsapp_id, display_name, email, role, status, created_at
+                FROM users
+                WHERE LOWER(email) = LOWER(?)
+            """, (email,)).fetchone()
+
+            if not user:
+                raise RuntimeError("Création du compte impossible.")
+
+            self._execute("""
+                INSERT INTO subscriptions (user_id, plan, status)
+                VALUES (?, 'FREE', 'active')
+                ON CONFLICT(user_id) DO NOTHING
+            """, (user["id"],))
+
+            self._commit()
+            return self._dict(user)
+
+        except Exception:
+            self._rollback()
+            raise
+
+    @synchronized
+    def get_user_by_email(self, email):
+        email = str(email or "").strip().lower()
+        row = self._execute("""
+            SELECT id, whatsapp_id, display_name, email,
+                   password_hash, role, status, created_at
+            FROM users
+            WHERE LOWER(email) = LOWER(?)
+        """, (email,)).fetchone()
+        return self._dict(row)
+
+    @synchronized
+    def create_auth_session(self, user_id, jti, expires_at):
+        user_id = self._validate_user_id(user_id)
+        jti = str(jti or "").strip()
+        expires_at = str(expires_at or "").strip()
+        if not jti or not expires_at:
+            raise ValueError("Session invalide.")
+
+        self._execute("""
+            INSERT INTO auth_sessions
+                (user_id, jti, expires_at, created_at)
+            VALUES (?, ?, ?, ?)
+        """, (user_id, jti, expires_at, self._now()))
+        self._commit()
+        return True
+
+    @synchronized
+    def get_auth_session(self, jti):
+        row = self._execute("""
+            SELECT
+                auth_sessions.jti,
+                auth_sessions.user_id,
+                auth_sessions.expires_at,
+                auth_sessions.revoked_at,
+                users.whatsapp_id,
+                users.display_name,
+                users.email,
+                users.role,
+                users.status
+            FROM auth_sessions
+            JOIN users ON users.id = auth_sessions.user_id
+            WHERE auth_sessions.jti = ?
+        """, (str(jti or ""),)).fetchone()
+        return self._dict(row)
+
+    @synchronized
+    def revoke_auth_session(self, jti):
+        self._execute("""
+            UPDATE auth_sessions
+            SET revoked_at = ?
+            WHERE jti = ? AND revoked_at IS NULL
+        """, (self._now(), str(jti or "")))
+        self._commit()
+        return True
+
+    @synchronized
+    def revoke_all_auth_sessions(self, user_id):
+        user_id = self._validate_user_id(user_id)
+        self._execute("""
+            UPDATE auth_sessions
+            SET revoked_at = ?
+            WHERE user_id = ? AND revoked_at IS NULL
+        """, (self._now(), user_id))
+        self._commit()
+        return True
+
+
+    # ======================================================
+    # 15. SANTÉ DE LA BASE
+    # ======================================================
+
+    @synchronized
+    def health_check(self):
+
+        self._execute("SELECT 1").fetchone()
+
+        return {
+            "status": "connected",
+            "engine": (
+                "PostgreSQL"
+                if self.is_postgres
+                else "SQLite"
+            )
+        }
+
+    # ======================================================
+    # 16. FERMETURE
+    # ======================================================
+
+    @synchronized
+    def close(self):
+
+        if self.conn:
+            self.conn.close()
+            self.conn = None
+
+
+# ==========================================================
+# 17. TEST LOCAL
+# ==========================================================
+
+if __name__ == "__main__":
+
+    db = StemDatabase()
+
+    try:
+
+        print("=" * 45)
+        print("          STEM AI DATABASE 2.3.0")
+        print("=" * 45)
+
+        print("\nBase :", db.health_check())
+
+        user = db.create_user(
+            whatsapp_id="TEST_001",
+            name="Utilisateur Test"
+        )
+
+        user_id = user["id"]
+
+        print("\nUtilisateur :", user["display_name"])
+        print("ID :", user_id)
+
+        conversation = db.get_conversation(
+            external_id="TEST_001",
+            kind="private"
+        )
+
+        db.save_message(
+            conversation["id"],
+            "user",
+            "Bonjour STEM",
+            user_id
+        )
+
+        db.save_message(
+            conversation["id"],
+            "assistant",
+            "Bonjour ! Comment puis-je vous aider ?",
+            user_id
+        )
+
+        db.save_memory(
+            user_id,
+            "preference",
+            "Aime la technologie"
+        )
+
+        db.save_memory(
+            user_id,
+            "preference",
+            "Aime la programmation et l'intelligence artificielle"
+        )
+
+        db.add_usage(user_id)
+
+        print("\nAbonnement :", db.get_subscription(user_id))
+        print("\nUtilisation :", db.get_usage(user_id))
+        print("\nMémoire :", db.get_memories(user_id))
+        print("\nHistorique :", db.get_history(conversation["id"]))
+        print("\nStatistiques :", db.get_user_statistics())
+
+        print("\nSTEM DATABASE 2.4.0 : TEST TERMINÉ")
+
+    finally:
+        db.close()
