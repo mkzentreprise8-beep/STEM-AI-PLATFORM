@@ -1,10 +1,16 @@
 
 # ==========================================================
 # STEM AI - DATABASE
-# VERSION 2.4.0
+# VERSION 2.4.2
 # SQLite LOCAL + PostgreSQL RENDER
-# Compatible STEM BRAIN 2.2.x / 2.3.0
-# Compatible STEM API 1.5.0
+# Compatible STEM BRAIN 2.4.x
+# Compatible STEM API 1.5.x
+#
+# SECURITE :
+# - Isolation des conversations par utilisateur
+# - Verification du proprietaire des messages
+# - Migration non destructive des anciens messages
+# - Conservation des donnees existantes
 # ==========================================================
 
 import os
@@ -18,6 +24,9 @@ from datetime import datetime, timedelta, date
 # ==========================================================
 # 1. CONFIGURATION
 # ==========================================================
+
+VERSION = "2.4.2"
+DATABASE_VERSION = VERSION
 
 DATABASE = "stem_users.db"
 
@@ -144,6 +153,7 @@ class StemDatabase:
         self.conn.commit()
 
     def _rollback(self):
+
         if self.conn:
             self.conn.rollback()
 
@@ -161,17 +171,62 @@ class StemDatabase:
     def _validate_user_id(user_id):
 
         if user_id is None:
-            raise ValueError("Identifiant utilisateur obligatoire.")
+            raise ValueError(
+                "Identifiant utilisateur obligatoire."
+            )
 
         try:
             user_id = int(user_id)
+
         except (TypeError, ValueError):
-            raise ValueError("Identifiant utilisateur invalide.")
+            raise ValueError(
+                "Identifiant utilisateur invalide."
+            )
 
         if user_id <= 0:
-            raise ValueError("Identifiant utilisateur invalide.")
+            raise ValueError(
+                "Identifiant utilisateur invalide."
+            )
 
         return user_id
+
+    def _validate_conversation_owner(
+        self,
+        conversation_id,
+        user_id
+    ):
+
+        user_id = self._validate_user_id(user_id)
+
+        row = self._execute("""
+            SELECT
+                conversations.id,
+                conversations.external_id,
+                users.whatsapp_id
+
+            FROM conversations
+
+            JOIN users
+                ON users.id = ?
+
+            WHERE conversations.id = ?
+        """, (
+            user_id,
+            conversation_id
+        )).fetchone()
+
+        if not row:
+            raise ValueError(
+                "Conversation ou utilisateur introuvable."
+            )
+
+        if row["external_id"] != row["whatsapp_id"]:
+
+            raise PermissionError(
+                "Cette conversation n'appartient pas à cet utilisateur."
+            )
+
+        return True
 
     # ======================================================
     # 5. CRÉATION ET MIGRATION DES TABLES
@@ -183,6 +238,7 @@ class StemDatabase:
         if self.is_postgres:
             id_type = "BIGSERIAL PRIMARY KEY"
             foreign_id = "BIGINT"
+
         else:
             id_type = "INTEGER PRIMARY KEY AUTOINCREMENT"
             foreign_id = "INTEGER"
@@ -306,6 +362,7 @@ class StemDatabase:
                 expires_at TEXT NOT NULL,
                 revoked_at TEXT,
                 created_at TEXT NOT NULL,
+
                 FOREIGN KEY(user_id)
                     REFERENCES users(id)
                     ON DELETE CASCADE
@@ -318,31 +375,11 @@ class StemDatabase:
             for sql in tables:
                 self._execute(sql)
 
-            indexes = [
-
-                """
-                CREATE INDEX IF NOT EXISTS idx_messages_conversation
-                ON messages(conversation_id, id)
-                """,
-
-                """
-                CREATE INDEX IF NOT EXISTS idx_memories_user
-                ON memories(user_id)
-                """,
-
-                """
-                CREATE INDEX IF NOT EXISTS idx_payments_status
-                ON payments(status)
-                """,
-
-                """
-                CREATE INDEX IF NOT EXISTS idx_usage_date
-                ON usage(usage_date)
-                """
-            ]
-
-            for sql in indexes:
-                self._execute(sql)
+            # --------------------------------------------------
+            # MIGRATIONS POSTGRESQL
+            # Les migrations sont exécutées AVANT les index afin
+            # de prendre en charge les anciennes tables messages.
+            # --------------------------------------------------
 
             if self.is_postgres:
 
@@ -364,6 +401,26 @@ class StemDatabase:
                     INTEGER DEFAULT 0
                 """)
 
+                self._execute("""
+                    ALTER TABLE users
+                    ADD COLUMN IF NOT EXISTS email TEXT
+                """)
+
+                self._execute("""
+                    ALTER TABLE users
+                    ADD COLUMN IF NOT EXISTS password_hash TEXT
+                """)
+
+                self._execute("""
+                    ALTER TABLE messages
+                    ADD COLUMN IF NOT EXISTS user_id BIGINT
+                    REFERENCES users(id) ON DELETE CASCADE
+                """)
+
+            # --------------------------------------------------
+            # MIGRATIONS SQLITE
+            # --------------------------------------------------
+
             else:
 
                 migrations = {
@@ -375,6 +432,16 @@ class StemDatabase:
                     },
                     "subscriptions": {
                         "duration_days": "INTEGER DEFAULT 0"
+                    },
+                    "users": {
+                        "email": "TEXT",
+                        "password_hash": "TEXT"
+                    },
+                    "messages": {
+                        "user_id": (
+                            "INTEGER REFERENCES users(id) "
+                            "ON DELETE CASCADE"
+                        )
                     }
                 }
 
@@ -396,44 +463,92 @@ class StemDatabase:
                                 f"ADD COLUMN {column} {definition}"
                             )
 
-            # Migration de sécurité : comptes e-mail et sessions.
-            if self.is_postgres:
-                self._execute("""
-                    ALTER TABLE users
-                    ADD COLUMN IF NOT EXISTS email TEXT
-                """)
-                self._execute("""
-                    ALTER TABLE users
-                    ADD COLUMN IF NOT EXISTS password_hash TEXT
-                """)
-            else:
-                existing_users_columns = {
-                    row["name"]
-                    for row in self._execute(
-                        "PRAGMA table_info(users)"
-                    ).fetchall()
-                }
-                if "email" not in existing_users_columns:
-                    self._execute(
-                        "ALTER TABLE users ADD COLUMN email TEXT"
-                    )
-                if "password_hash" not in existing_users_columns:
-                    self._execute(
-                        "ALTER TABLE users ADD COLUMN password_hash TEXT"
-                    )
+            # --------------------------------------------------
+            # INDEX : créés après les migrations de colonnes.
+            # --------------------------------------------------
+
+            indexes = [
+                """
+                CREATE INDEX IF NOT EXISTS idx_messages_conversation
+                ON messages(conversation_id, id)
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS idx_messages_owner
+                ON messages(conversation_id, user_id, id)
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS idx_memories_user
+                ON memories(user_id)
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS idx_payments_status
+                ON payments(status)
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS idx_usage_date
+                ON usage(usage_date)
+                """
+            ]
+
+            for sql in indexes:
+                self._execute(sql)
+
+            # --------------------------------------------------
+            # INDEX AUTHENTIFICATION
+            # --------------------------------------------------
 
             self._execute("""
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower
                 ON users(LOWER(email))
             """)
+
             self._execute("""
                 CREATE INDEX IF NOT EXISTS idx_auth_sessions_user
                 ON auth_sessions(user_id, expires_at)
             """)
 
+            # --------------------------------------------------
+            # MIGRATION NON DESTRUCTIVE DES MESSAGES
+            #
+            # Les anciens messages sans user_id sont rattachés
+            # uniquement lorsqu'une correspondance exacte existe
+            # entre external_id et whatsapp_id.
+            # --------------------------------------------------
+
+            self._execute("""
+                UPDATE messages
+
+                SET user_id = (
+                    SELECT users.id
+
+                    FROM users
+
+                    JOIN conversations
+                        ON conversations.external_id = users.whatsapp_id
+
+                    WHERE conversations.id = messages.conversation_id
+
+                    LIMIT 1
+                )
+
+                WHERE user_id IS NULL
+
+                AND EXISTS (
+                    SELECT 1
+
+                    FROM users
+
+                    JOIN conversations
+                        ON conversations.external_id = users.whatsapp_id
+
+                    WHERE conversations.id = messages.conversation_id
+                )
+            """)
+
             self._commit()
 
         except Exception:
+
             self._rollback()
             raise
 
@@ -442,13 +557,24 @@ class StemDatabase:
     # ======================================================
 
     @synchronized
-    def create_user(self, whatsapp_id, name="Utilisateur"):
+    def create_user(
+        self,
+        whatsapp_id,
+        name="Utilisateur"
+    ):
 
-        whatsapp_id = str(whatsapp_id or "").strip()
-        name = str(name or "Utilisateur").strip()
+        whatsapp_id = str(
+            whatsapp_id or ""
+        ).strip()
+
+        name = str(
+            name or "Utilisateur"
+        ).strip()
 
         if not whatsapp_id:
-            raise ValueError("Identifiant utilisateur obligatoire.")
+            raise ValueError(
+                "Identifiant utilisateur obligatoire."
+            )
 
         if not name:
             name = "Utilisateur"
@@ -458,6 +584,7 @@ class StemDatabase:
             self._execute("""
                 INSERT INTO users
                 (whatsapp_id, display_name, created_at)
+
                 VALUES (?, ?, ?)
 
                 ON CONFLICT(whatsapp_id)
@@ -476,11 +603,14 @@ class StemDatabase:
             """, (whatsapp_id,)).fetchone()
 
             if not user:
-                raise RuntimeError("Utilisateur introuvable.")
+                raise RuntimeError(
+                    "Utilisateur introuvable."
+                )
 
             self._execute("""
                 INSERT INTO subscriptions
                 (user_id, plan, status)
+
                 VALUES (?, 'FREE', 'active')
 
                 ON CONFLICT(user_id) DO NOTHING
@@ -491,6 +621,7 @@ class StemDatabase:
             return self._dict(user)
 
         except Exception:
+
             self._rollback()
             raise
 
@@ -498,7 +629,15 @@ class StemDatabase:
     def get_user(self, whatsapp_id):
 
         row = self._execute("""
-            SELECT id, whatsapp_id, display_name, email, role, status, created_at
+            SELECT
+                id,
+                whatsapp_id,
+                display_name,
+                email,
+                role,
+                status,
+                created_at
+
             FROM users
             WHERE whatsapp_id = ?
         """, (str(whatsapp_id),)).fetchone()
@@ -511,7 +650,15 @@ class StemDatabase:
         user_id = self._validate_user_id(user_id)
 
         row = self._execute("""
-            SELECT id, whatsapp_id, display_name, email, role, status, created_at
+            SELECT
+                id,
+                whatsapp_id,
+                display_name,
+                email,
+                role,
+                status,
+                created_at
+
             FROM users
             WHERE id = ?
         """, (user_id,)).fetchone()
@@ -519,7 +666,11 @@ class StemDatabase:
         return self._dict(row)
 
     @synchronized
-    def update_user_profile(self, user_id, display_name=None):
+    def update_user_profile(
+        self,
+        user_id,
+        display_name=None
+    ):
 
         user_id = self._validate_user_id(user_id)
 
@@ -539,7 +690,10 @@ class StemDatabase:
                 UPDATE users
                 SET display_name = ?
                 WHERE id = ?
-            """, (display_name, user_id))
+            """, (
+                display_name,
+                user_id
+            ))
 
         self._commit()
         return True
@@ -563,7 +717,7 @@ class StemDatabase:
             FROM users
 
             LEFT JOIN subscriptions
-            ON users.id = subscriptions.user_id
+                ON users.id = subscriptions.user_id
 
             ORDER BY users.id DESC
         """).fetchall()
@@ -571,7 +725,11 @@ class StemDatabase:
         return self._rows(rows)
 
     @synchronized
-    def changer_statut_utilisateur(self, whatsapp_id, statut):
+    def changer_statut_utilisateur(
+        self,
+        whatsapp_id,
+        statut
+    ):
 
         if statut not in ("active", "suspended"):
             raise ValueError("Statut invalide.")
@@ -585,13 +743,18 @@ class StemDatabase:
             utilisateur["role"] == "admin"
             and statut == "suspended"
         ):
-            return False, "Impossible de suspendre un administrateur."
+            return False, (
+                "Impossible de suspendre un administrateur."
+            )
 
         self._execute("""
             UPDATE users
             SET status = ?
             WHERE whatsapp_id = ?
-        """, (statut, whatsapp_id))
+        """, (
+            statut,
+            whatsapp_id
+        ))
 
         self._commit()
 
@@ -644,10 +807,19 @@ class StemDatabase:
     # ======================================================
 
     @synchronized
-    def get_conversation(self, external_id, kind="private"):
+    def get_conversation(
+        self,
+        external_id,
+        kind="private"
+    ):
 
-        external_id = str(external_id or "").strip()
-        kind = str(kind or "private").strip()
+        external_id = str(
+            external_id or ""
+        ).strip()
+
+        kind = str(
+            kind or "private"
+        ).strip()
 
         if not external_id or not kind:
             raise ValueError("Conversation invalide.")
@@ -655,25 +827,34 @@ class StemDatabase:
         self._execute("""
             INSERT INTO conversations
             (external_id, kind, created_at)
+
             VALUES (?, ?, ?)
 
             ON CONFLICT(external_id, kind)
             DO NOTHING
-        """, (external_id, kind, self._now()))
+        """, (
+            external_id,
+            kind,
+            self._now()
+        ))
 
         self._commit()
 
         row = self._execute("""
             SELECT *
             FROM conversations
+
             WHERE external_id = ?
             AND kind = ?
-        """, (external_id, kind)).fetchone()
+        """, (
+            external_id,
+            kind
+        )).fetchone()
 
         return self._dict(row)
 
     # ======================================================
-    # 8. MESSAGES ET HISTORIQUE
+    # 8. MESSAGES ET HISTORIQUE SÉCURISÉS
     # ======================================================
 
     @synchronized
@@ -691,61 +872,191 @@ class StemDatabase:
         if role not in ("user", "assistant", "system"):
             raise ValueError("Rôle de message invalide.")
 
-        if user_id is not None:
-            user_id = self._validate_user_id(user_id)
+        if conversation_id is None:
+            raise ValueError(
+                "Identifiant de conversation obligatoire."
+            )
 
-        self._execute("""
-            INSERT INTO messages
-            (
+        try:
+
+            conversation = self._execute("""
+                SELECT external_id
+                FROM conversations
+                WHERE id = ?
+            """, (conversation_id,)).fetchone()
+
+            if not conversation:
+                raise ValueError(
+                    "Conversation introuvable."
+                )
+
+            if user_id is not None:
+
+                user_id = self._validate_user_id(user_id)
+
+                self._validate_conversation_owner(
+                    conversation_id,
+                    user_id
+                )
+
+            else:
+
+                # Les comptes de la plateforme web doivent
+                # toujours avoir un propriétaire identifié.
+
+                if str(
+                    conversation["external_id"]
+                ).startswith("APP:"):
+
+                    raise PermissionError(
+                        "Un propriétaire est obligatoire pour ce compte."
+                    )
+
+            self._execute("""
+                INSERT INTO messages
+                (
+                    conversation_id,
+                    user_id,
+                    role,
+                    content,
+                    created_at
+                )
+
+                VALUES (?, ?, ?, ?, ?)
+            """, (
                 conversation_id,
                 user_id,
                 role,
-                content,
-                created_at
+                str(content),
+                self._now()
+            ))
+
+            self._commit()
+            return True
+
+        except Exception:
+
+            self._rollback()
+            raise
+
+    @synchronized
+    def get_history(
+        self,
+        conversation_id,
+        limit=10,
+        user_id=None
+    ):
+
+        limit = max(
+            1,
+            min(int(limit), 500)
+        )
+
+        if conversation_id is None:
+            raise ValueError(
+                "Identifiant de conversation obligatoire."
             )
-            VALUES (?, ?, ?, ?, ?)
+
+        if user_id is not None:
+
+            user_id = self._validate_user_id(user_id)
+
+            self._validate_conversation_owner(
+                conversation_id,
+                user_id
+            )
+
+            rows = self._execute("""
+                SELECT role, content
+
+                FROM messages
+
+                WHERE conversation_id = ?
+                AND user_id = ?
+
+                ORDER BY id DESC
+                LIMIT ?
+            """, (
+                conversation_id,
+                user_id,
+                limit
+            )).fetchall()
+
+        else:
+
+            conversation = self._execute("""
+                SELECT external_id
+                FROM conversations
+                WHERE id = ?
+            """, (conversation_id,)).fetchone()
+
+            if not conversation:
+                raise ValueError(
+                    "Conversation introuvable."
+                )
+
+            if str(
+                conversation["external_id"]
+            ).startswith("APP:"):
+
+                raise PermissionError(
+                    "Authentification propriétaire obligatoire."
+                )
+
+            # Compatibilité avec les anciennes conversations
+            # non liées aux comptes web APP:.
+
+            rows = self._execute("""
+                SELECT role, content
+
+                FROM messages
+
+                WHERE conversation_id = ?
+
+                ORDER BY id DESC
+                LIMIT ?
+            """, (
+                conversation_id,
+                limit
+            )).fetchall()
+
+        return list(
+            reversed(self._rows(rows))
+        )
+
+    @synchronized
+    def nettoyer_conversation(
+        self,
+        conversation_id,
+        user_id
+    ):
+
+        user_id = self._validate_user_id(user_id)
+
+        self._validate_conversation_owner(
+            conversation_id,
+            user_id
+        )
+
+        self._execute("""
+            DELETE FROM messages
+
+            WHERE conversation_id = ?
+            AND user_id = ?
         """, (
             conversation_id,
-            user_id,
-            role,
-            str(content),
-            self._now()
+            user_id
         ))
 
         self._commit()
         return True
 
     @synchronized
-    def get_history(self, conversation_id, limit=10):
-
-        limit = max(1, min(int(limit), 500))
-
-        rows = self._execute("""
-            SELECT role, content
-            FROM messages
-            WHERE conversation_id = ?
-            ORDER BY id DESC
-            LIMIT ?
-        """, (conversation_id, limit)).fetchall()
-
-        return list(reversed(self._rows(rows)))
-
-    @synchronized
-    def nettoyer_conversation(self, conversation_id, user_id):
-
-        user_id = self._validate_user_id(user_id)
-
-        self._execute("""
-            DELETE FROM messages
-            WHERE conversation_id = ?
-            AND user_id = ?
-        """, (conversation_id, user_id))
-
-        self._commit()
-        return True
-
-    @synchronized
-    def delete_conversation_history(self, conversation_id, user_id):
+    def delete_conversation_history(
+        self,
+        conversation_id,
+        user_id
+    ):
 
         return self.nettoyer_conversation(
             conversation_id,
@@ -757,7 +1068,12 @@ class StemDatabase:
     # ======================================================
 
     @synchronized
-    def save_memory(self, user_id, key, value):
+    def save_memory(
+        self,
+        user_id,
+        key,
+        value
+    ):
 
         user_id = self._validate_user_id(user_id)
 
@@ -789,6 +1105,7 @@ class StemDatabase:
                     memory_value,
                     updated_at
                 )
+
                 VALUES (?, ?, ?, ?)
 
                 ON CONFLICT(user_id, memory_key)
@@ -806,11 +1123,17 @@ class StemDatabase:
             return True
 
         except Exception:
+
             self._rollback()
             raise
 
     @synchronized
-    def update_memory(self, user_id, key, value):
+    def update_memory(
+        self,
+        user_id,
+        key,
+        value
+    ):
 
         return self.save_memory(
             user_id,
@@ -824,8 +1147,13 @@ class StemDatabase:
         user_id = self._validate_user_id(user_id)
 
         rows = self._execute("""
-            SELECT memory_key, memory_value, updated_at
+            SELECT
+                memory_key,
+                memory_value,
+                updated_at
+
             FROM memories
+
             WHERE user_id = ?
             ORDER BY id
         """, (user_id,)).fetchall()
@@ -833,29 +1161,49 @@ class StemDatabase:
         return self._rows(rows)
 
     @synchronized
-    def get_memory(self, user_id, key):
+    def get_memory(
+        self,
+        user_id,
+        key
+    ):
 
         user_id = self._validate_user_id(user_id)
 
         row = self._execute("""
-            SELECT memory_key, memory_value, updated_at
+            SELECT
+                memory_key,
+                memory_value,
+                updated_at
+
             FROM memories
+
             WHERE user_id = ?
             AND memory_key = ?
-        """, (user_id, key)).fetchone()
+        """, (
+            user_id,
+            key
+        )).fetchone()
 
         return self._dict(row)
 
     @synchronized
-    def delete_memory(self, user_id, key):
+    def delete_memory(
+        self,
+        user_id,
+        key
+    ):
 
         user_id = self._validate_user_id(user_id)
 
         resultat = self._execute("""
             DELETE FROM memories
+
             WHERE user_id = ?
             AND memory_key = ?
-        """, (user_id, str(key).strip()))
+        """, (
+            user_id,
+            str(key).strip()
+        ))
 
         self._commit()
         return resultat.rowcount > 0
@@ -923,7 +1271,9 @@ class StemDatabase:
         duration_days = int(duration_days)
 
         if duration_days not in PLAN_DURATIONS[plan]:
-            raise ValueError("Durée invalide pour ce forfait.")
+            raise ValueError(
+                "Durée invalide pour ce forfait."
+            )
 
         maintenant = datetime.now()
 
@@ -934,7 +1284,9 @@ class StemDatabase:
         )
 
         fin = (
-            (maintenant + timedelta(days=duration_days)).isoformat()
+            (
+                maintenant + timedelta(days=duration_days)
+            ).isoformat()
             if duration_days > 0
             else None
         )
@@ -950,6 +1302,7 @@ class StemDatabase:
                 end_date,
                 duration_days
             )
+
             VALUES (?, ?, 'active', ?, ?, ?, ?)
 
             ON CONFLICT(user_id)
@@ -979,6 +1332,7 @@ class StemDatabase:
 
         resultat = self._execute("""
             UPDATE subscriptions
+
             SET plan = 'FREE',
                 currency = NULL,
                 start_date = NULL,
@@ -1011,12 +1365,16 @@ class StemDatabase:
                 usage_date,
                 message_count
             )
+
             VALUES (?, ?, 1)
 
             ON CONFLICT(user_id, usage_date)
             DO UPDATE SET
                 message_count = usage.message_count + 1
-        """, (user_id, today))
+        """, (
+            user_id,
+            today
+        ))
 
         self._commit()
         return self.get_usage(user_id)
@@ -1029,10 +1387,15 @@ class StemDatabase:
 
         row = self._execute("""
             SELECT message_count
+
             FROM usage
+
             WHERE user_id = ?
             AND usage_date = ?
-        """, (user_id, today)).fetchone()
+        """, (
+            user_id,
+            today
+        )).fetchone()
 
         return row["message_count"] if row else 0
 
@@ -1056,11 +1419,11 @@ class StemDatabase:
             FROM users
 
             LEFT JOIN subscriptions
-            ON users.id = subscriptions.user_id
+                ON users.id = subscriptions.user_id
 
             LEFT JOIN usage
-            ON users.id = usage.user_id
-            AND usage.usage_date = ?
+                ON users.id = usage.user_id
+                AND usage.usage_date = ?
 
             ORDER BY message_count DESC
         """, (today,)).fetchall()
@@ -1123,6 +1486,7 @@ class StemDatabase:
                     plan,
                     duration_days
                 )
+
                 VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)
             """, (
                 user_id,
@@ -1139,6 +1503,7 @@ class StemDatabase:
             return self.get_payment_by_reference(reference)
 
         except Exception:
+
             self._rollback()
             raise
 
@@ -1165,7 +1530,7 @@ class StemDatabase:
             FROM payments
 
             LEFT JOIN users
-            ON payments.user_id = users.id
+                ON payments.user_id = users.id
 
             WHERE payments.status = 'pending'
 
@@ -1177,7 +1542,10 @@ class StemDatabase:
     @synchronized
     def get_all_payments(self, limit=100):
 
-        limit = max(1, min(int(limit), 1000))
+        limit = max(
+            1,
+            min(int(limit), 1000)
+        )
 
         rows = self._execute("""
             SELECT
@@ -1188,7 +1556,7 @@ class StemDatabase:
             FROM payments
 
             LEFT JOIN users
-            ON payments.user_id = users.id
+                ON payments.user_id = users.id
 
             ORDER BY payments.id DESC
             LIMIT ?
@@ -1217,12 +1585,14 @@ class StemDatabase:
 
             if resultat[0]:
                 self._commit()
+
             else:
                 self._rollback()
 
             return resultat
 
         except Exception:
+
             self._rollback()
             raise
 
@@ -1233,13 +1603,16 @@ class StemDatabase:
             paiement = self._execute("""
                 SELECT *
                 FROM payments
+
                 WHERE reference = ?
                 FOR UPDATE
             """, (reference,)).fetchone()
 
         else:
 
-            paiement = self.get_payment_by_reference(reference)
+            paiement = self.get_payment_by_reference(
+                reference
+            )
 
         if not paiement:
             return False, "Paiement introuvable."
@@ -1268,7 +1641,9 @@ class StemDatabase:
 
         resultat = self._execute("""
             UPDATE payments
+
             SET status = 'paid'
+
             WHERE reference = ?
             AND status = 'pending'
         """, (reference,))
@@ -1278,6 +1653,7 @@ class StemDatabase:
 
         resultat = self._execute("""
             UPDATE subscriptions
+
             SET plan = ?,
                 currency = ?,
                 status = 'active',
@@ -1313,8 +1689,12 @@ class StemDatabase:
     def get_business_dashboard(self):
 
         revenus = self._execute("""
-            SELECT currency, SUM(amount) AS total
+            SELECT
+                currency,
+                SUM(amount) AS total
+
             FROM payments
+
             WHERE status = 'paid'
             GROUP BY currency
         """).fetchall()
@@ -1324,16 +1704,23 @@ class StemDatabase:
                 COUNT(*) AS nombre,
                 currency,
                 SUM(amount) AS total
+
             FROM payments
+
             WHERE status = 'pending'
             GROUP BY currency
         """).fetchall()
 
         abonnements = self._execute("""
-            SELECT plan, COUNT(*) AS nombre
+            SELECT
+                plan,
+                COUNT(*) AS nombre
+
             FROM subscriptions
+
             WHERE status = 'active'
             AND plan IN ('PLUS', 'PREMIUM', 'PRO')
+
             GROUP BY plan
         """).fetchall()
 
@@ -1345,9 +1732,13 @@ class StemDatabase:
 
         return {
             "revenus": self._rows(revenus),
-            "paiements_attente": self._rows(paiements_attente),
+            "paiements_attente": self._rows(
+                paiements_attente
+            ),
             "abonnements": self._rows(abonnements),
-            "total_transactions": total_transactions["nombre"]
+            "total_transactions": (
+                total_transactions["nombre"]
+            )
         }
 
     # ======================================================
@@ -1364,33 +1755,50 @@ class StemDatabase:
 
         self._execute("""
             UPDATE users
+
             SET role = 'admin'
+
             WHERE whatsapp_id = ?
         """, (whatsapp_id,))
 
         self._commit()
         return True
 
-
     # ======================================================
     # 14B. AUTHENTIFICATION DES COMPTES APPLICATION
     # ======================================================
 
     @synchronized
-    def create_app_user(self, email, password_hash, display_name):
+    def create_app_user(
+        self,
+        email,
+        password_hash,
+        display_name
+    ):
+
         email = str(email or "").strip().lower()
         display_name = str(display_name or "").strip()
         password_hash = str(password_hash or "").strip()
 
         if not email or not password_hash or not display_name:
-            raise ValueError("Informations de compte incomplètes.")
+            raise ValueError(
+                "Informations de compte incomplètes."
+            )
 
         whatsapp_id = "APP:" + email
 
         try:
+
             self._execute("""
                 INSERT INTO users
-                    (whatsapp_id, display_name, email, password_hash, created_at)
+                (
+                    whatsapp_id,
+                    display_name,
+                    email,
+                    password_hash,
+                    created_at
+                )
+
                 VALUES (?, ?, ?, ?, ?)
             """, (
                 whatsapp_id,
@@ -1401,17 +1809,31 @@ class StemDatabase:
             ))
 
             user = self._execute("""
-                SELECT id, whatsapp_id, display_name, email, role, status, created_at
+                SELECT
+                    id,
+                    whatsapp_id,
+                    display_name,
+                    email,
+                    role,
+                    status,
+                    created_at
+
                 FROM users
+
                 WHERE LOWER(email) = LOWER(?)
             """, (email,)).fetchone()
 
             if not user:
-                raise RuntimeError("Création du compte impossible.")
+                raise RuntimeError(
+                    "Création du compte impossible."
+                )
 
             self._execute("""
-                INSERT INTO subscriptions (user_id, plan, status)
+                INSERT INTO subscriptions
+                (user_id, plan, status)
+
                 VALUES (?, 'FREE', 'active')
+
                 ON CONFLICT(user_id) DO NOTHING
             """, (user["id"],))
 
@@ -1419,76 +1841,132 @@ class StemDatabase:
             return self._dict(user)
 
         except Exception:
+
             self._rollback()
             raise
 
     @synchronized
     def get_user_by_email(self, email):
+
         email = str(email or "").strip().lower()
+
         row = self._execute("""
-            SELECT id, whatsapp_id, display_name, email,
-                   password_hash, role, status, created_at
+            SELECT
+                id,
+                whatsapp_id,
+                display_name,
+                email,
+                password_hash,
+                role,
+                status,
+                created_at
+
             FROM users
+
             WHERE LOWER(email) = LOWER(?)
         """, (email,)).fetchone()
+
         return self._dict(row)
 
     @synchronized
-    def create_auth_session(self, user_id, jti, expires_at):
+    def create_auth_session(
+        self,
+        user_id,
+        jti,
+        expires_at
+    ):
+
         user_id = self._validate_user_id(user_id)
+
         jti = str(jti or "").strip()
         expires_at = str(expires_at or "").strip()
+
         if not jti or not expires_at:
             raise ValueError("Session invalide.")
 
         self._execute("""
             INSERT INTO auth_sessions
-                (user_id, jti, expires_at, created_at)
+            (
+                user_id,
+                jti,
+                expires_at,
+                created_at
+            )
+
             VALUES (?, ?, ?, ?)
-        """, (user_id, jti, expires_at, self._now()))
+        """, (
+            user_id,
+            jti,
+            expires_at,
+            self._now()
+        ))
+
         self._commit()
         return True
 
     @synchronized
     def get_auth_session(self, jti):
+
         row = self._execute("""
             SELECT
                 auth_sessions.jti,
                 auth_sessions.user_id,
                 auth_sessions.expires_at,
                 auth_sessions.revoked_at,
+
                 users.whatsapp_id,
                 users.display_name,
                 users.email,
                 users.role,
                 users.status
+
             FROM auth_sessions
-            JOIN users ON users.id = auth_sessions.user_id
+
+            JOIN users
+                ON users.id = auth_sessions.user_id
+
             WHERE auth_sessions.jti = ?
         """, (str(jti or ""),)).fetchone()
+
         return self._dict(row)
 
     @synchronized
     def revoke_auth_session(self, jti):
+
         self._execute("""
             UPDATE auth_sessions
+
             SET revoked_at = ?
-            WHERE jti = ? AND revoked_at IS NULL
-        """, (self._now(), str(jti or "")))
+
+            WHERE jti = ?
+            AND revoked_at IS NULL
+        """, (
+            self._now(),
+            str(jti or "")
+        ))
+
         self._commit()
         return True
 
     @synchronized
     def revoke_all_auth_sessions(self, user_id):
+
         user_id = self._validate_user_id(user_id)
+
         self._execute("""
             UPDATE auth_sessions
+
             SET revoked_at = ?
-            WHERE user_id = ? AND revoked_at IS NULL
-        """, (self._now(), user_id))
+
+            WHERE user_id = ?
+            AND revoked_at IS NULL
+        """, (
+            self._now(),
+            user_id
+        ))
+
         self._commit()
         return True
-
 
     # ======================================================
     # 15. SANTÉ DE LA BASE
@@ -1531,7 +2009,7 @@ if __name__ == "__main__":
     try:
 
         print("=" * 45)
-        print("          STEM AI DATABASE 2.3.0")
+        print("          STEM AI DATABASE 2.4.1")
         print("=" * 45)
 
         print("\nBase :", db.health_check())
@@ -1579,13 +2057,62 @@ if __name__ == "__main__":
 
         db.add_usage(user_id)
 
-        print("\nAbonnement :", db.get_subscription(user_id))
-        print("\nUtilisation :", db.get_usage(user_id))
-        print("\nMémoire :", db.get_memories(user_id))
-        print("\nHistorique :", db.get_history(conversation["id"]))
-        print("\nStatistiques :", db.get_user_statistics())
+        print(
+            "\nAbonnement :",
+            db.get_subscription(user_id)
+        )
 
-        print("\nSTEM DATABASE 2.4.0 : TEST TERMINÉ")
+        print(
+            "\nUtilisation :",
+            db.get_usage(user_id)
+        )
+
+        print(
+            "\nMémoire :",
+            db.get_memories(user_id)
+        )
+
+        print(
+            "\nHistorique :",
+            db.get_history(
+                conversation["id"],
+                user_id=user_id
+            )
+        )
+
+        print(
+            "\nStatistiques :",
+            db.get_user_statistics()
+        )
+
+        # Vérification de l'isolation entre comptes.
+
+        autre_user = db.create_user(
+            whatsapp_id="TEST_002",
+            name="Deuxième utilisateur"
+        )
+
+        try:
+
+            db.get_history(
+                conversation["id"],
+                user_id=autre_user["id"]
+            )
+
+            raise RuntimeError(
+                "ERREUR : accès croisé non bloqué."
+            )
+
+        except PermissionError:
+
+            print(
+                "\nTEST SÉCURITÉ : accès croisé bloqué."
+            )
+
+        print(
+            "\nSTEM DATABASE 2.4.1 : TEST TERMINÉ"
+        )
 
     finally:
+
         db.close()

@@ -1,9 +1,9 @@
 
 # ==========================================================
 # STEM AI - CENTRAL API
-# VERSION 1.5.0
-# CONNECTEE A STEM BRAIN 2.4.2
-# COMPATIBLE STEM DATABASE 2.4.0
+# VERSION 1.5.1
+# CONNECTEE A STEM BRAIN 2.4.3
+# COMPATIBLE STEM DATABASE 2.4.2+
 # FASTAPI / PYDROID 3 / RENDER
 # ==========================================================
 
@@ -37,9 +37,6 @@ from pydantic import BaseModel, Field
 
 # ==========================================================
 # IMPORT STEM BRAIN
-# Compatible avec :
-# uvicorn backend.stem_api:app
-# uvicorn stem_api:app depuis backend/
 # ==========================================================
 
 try:
@@ -52,12 +49,12 @@ except ImportError:
 # CONFIGURATION
 # ==========================================================
 
-API_VERSION = "1.5.0"
+API_VERSION = "1.5.1"
 
 BRAIN_VERSION = getattr(
     brain,
     "VERSION",
-    "2.4.2"
+    "2.4.3"
 )
 
 DATABASE_VERSION = getattr(
@@ -76,7 +73,6 @@ logger = logging.getLogger("STEM_AI")
 
 # ==========================================================
 # AUTHENTIFICATION
-# MOT DE PASSE + JWT
 # ==========================================================
 
 JWT_ISSUER = "stem-ai"
@@ -160,10 +156,7 @@ def _verify_password(password: str, stored: str) -> bool:
             iterations
         )
 
-        return hmac.compare_digest(
-            actual,
-            expected
-        )
+        return hmac.compare_digest(actual, expected)
 
     except Exception:
         return False
@@ -394,6 +387,18 @@ def appeler_brain(noms, *args, **kwargs):
 
     except HTTPException:
         raise
+
+    except PermissionError:
+
+        logger.warning(
+            "Accès refusé par STEM Brain : %s",
+            noms
+        )
+
+        raise HTTPException(
+            status_code=403,
+            detail="Accès interdit à cette conversation."
+        )
 
     except ValueError as erreur:
 
@@ -1138,6 +1143,9 @@ def app_chat(
             "user": _public_user(user)
         }
 
+    except HTTPException:
+        raise
+
     except Exception:
 
         logger.exception(
@@ -1226,6 +1234,10 @@ def app_usage(
     }
 
 
+# ==========================================================
+# HISTORIQUE PRIVE PAR COMPTE
+# ==========================================================
+
 @app.get("/app/history")
 def app_history(
     limit: int = Query(
@@ -1236,6 +1248,7 @@ def app_history(
     user: dict = Depends(_require_app_user)
 ):
 
+    # Conversation déterminée exclusivement par le JWT.
     conversation = appeler_brain(
         ["obtenir_conversation"],
         user["whatsapp_id"],
@@ -1252,10 +1265,13 @@ def app_history(
             "history": []
         }
 
+    # Le propriétaire est transmis à STEM Brain.
+    # La base doit vérifier la propriété avant la lecture.
     history = appeler_brain(
         ["obtenir_historique_brut"],
         conversation_id,
-        limit
+        limit,
+        user_id=user["id"]
     ) or []
 
     return {
@@ -1269,10 +1285,15 @@ def app_clear_history(
     user: dict = Depends(_require_app_user)
 ):
 
+    # Nettoyage limité au compte authentifié.
     return supprimer_historique_interne(
         user["id"]
     )
 
+
+# ==========================================================
+# MEMOIRE PRIVEE DE L'APPLICATION
+# ==========================================================
 
 @app.get("/app/memory")
 def app_memory(
@@ -1926,7 +1947,8 @@ def historique_conversation(
     historique = appeler_brain(
         ["obtenir_historique_brut"],
         conversation_id,
-        limite
+        limite,
+        user_id=convertir_user_id(user_id)
     ) or []
 
     return {
@@ -1936,6 +1958,10 @@ def historique_conversation(
         "history": historique
     }
 
+
+# ==========================================================
+# SUPPRESSION SECURISEE DE L'HISTORIQUE
+# ==========================================================
 
 def supprimer_historique_interne(user_id):
 

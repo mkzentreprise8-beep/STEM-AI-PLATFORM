@@ -2,7 +2,7 @@
 # ==========================================================
 # STEM AI - CENTRAL BRAIN
 # VERSION 2.4.3
-# Compatible STEM DATABASE 2.4.0
+# Compatible STEM DATABASE 2.4.2 (avec contrôle propriétaire)
 # Compatible STEM API 1.5.0
 # PYDROID 3 / RENDER
 # ==========================================================
@@ -111,7 +111,7 @@ except (ImportError, ValueError):
 
 VERSION = "2.4.3"
 
-DATABASE_VERSION = "2.4.0"
+DATABASE_VERSION = "2.4.2"
 API_VERSION = "1.5.0"
 
 MODEL = os.getenv(
@@ -140,19 +140,8 @@ MAX_AUTO_MEMORIES = 5
 # ==========================================================
 
 PERSONALITY = """
-Tu es STEM AI, un assistant d'intelligence artificielle.
-
-ACCUEIL :
-
-Lorsqu'un utilisateur ouvre une conversation ou te salue,
-réponds simplement :
-
-"Bonjour ! Je suis là pour vous aider.
-Que souhaitez-vous faire aujourd'hui ?"
-
-Ne mentionne aucun nom dans ton message d'accueil.
-Ne présente pas ton créateur dans ton accueil.
-Ne répète pas systématiquement ta présentation.
+Tu es STEM AI, un assistant d'intelligence artificielle
+développé par MKZ ENTREPRISE.
 
 IDENTITÉ ET COMPORTEMENT :
 
@@ -166,7 +155,6 @@ IDENTITÉ ET COMPORTEMENT :
 - Tu ne fabriques jamais de faits, de sources ou de résultats.
 - Tu ne prétends jamais avoir réalisé une action externe
   sans confirmation réelle.
-- Tu n'appelles pas systématiquement l'utilisateur par son nom.
 
 FONCTIONNEMENT :
 
@@ -722,11 +710,6 @@ def modifier_memoire(
     cle,
     valeur
 ):
-    """
-    Actualise une mémoire.
-    La méthode update_memory de la base effectue un upsert :
-    elle actualise la clé existante ou la crée si nécessaire.
-    """
 
     cle = str(cle or "").strip()
     valeur = str(valeur or "").strip()
@@ -1052,16 +1035,53 @@ def obtenir_conversation(
     channel="private"
 ):
 
+    whatsapp_id = str(
+        whatsapp_id or ""
+    ).strip()
+
+    if not whatsapp_id:
+        raise ValueError(
+            "Identifiant utilisateur obligatoire."
+        )
+
     return db.get_conversation(
-        str(whatsapp_id),
+        whatsapp_id,
         channel
     )
 
 
 def obtenir_historique_brut(
     conversation_id,
-    limite=10
+    limite=10,
+    user_id=None
 ):
+    """
+    Récupère l'historique d'une conversation.
+
+    IMPORTANT :
+    Pour les comptes de l'application, user_id doit
+    obligatoirement être fourni.
+
+    La base de données vérifie que la conversation
+    appartient bien à cet utilisateur.
+    """
+
+    if conversation_id is None:
+        raise ValueError(
+            "Identifiant de conversation obligatoire."
+        )
+
+    if user_id is not None:
+
+        return db.get_history(
+            conversation_id,
+            limit=limite,
+            user_id=user_id
+        )
+
+    # Compatibilité avec les anciens appels.
+    # La base doit refuser la lecture sans propriétaire
+    # pour les conversations APP:<email>.
 
     return db.get_history(
         conversation_id,
@@ -1071,12 +1091,14 @@ def obtenir_historique_brut(
 
 def obtenir_historique(
     conversation_id,
-    limite=10
+    limite=10,
+    user_id=None
 ):
 
     historique = obtenir_historique_brut(
         conversation_id,
-        limite
+        limite,
+        user_id=user_id
     )
 
     if not historique:
@@ -1100,6 +1122,11 @@ def nettoyer_conversation(
 ):
 
     try:
+
+        if user_id is None:
+            raise ValueError(
+                "Propriétaire de la conversation obligatoire."
+            )
 
         return db.nettoyer_conversation(
             conversation_id,
@@ -1172,6 +1199,15 @@ def construire_prompt(
     nom="Utilisateur"
 ):
 
+    whatsapp_id = str(
+        whatsapp_id or ""
+    ).strip()
+
+    if not whatsapp_id:
+        raise ValueError(
+            "Identifiant utilisateur obligatoire."
+        )
+
     utilisateur = obtenir_utilisateur_whatsapp(
         whatsapp_id
     )
@@ -1198,9 +1234,15 @@ def construire_prompt(
 
     conversation_id = conversation["id"]
 
+    # CORRECTION :
+    # L'identifiant du propriétaire est transmis à la base.
+    # La base peut ainsi vérifier que cet historique
+    # appartient réellement à cet utilisateur.
+
     historique = obtenir_historique(
         conversation_id,
-        limite=10
+        limite=10,
+        user_id=user_id
     )
 
     memoires = recuperer_memoires(
@@ -1280,6 +1322,16 @@ def reflechir(
             question or ""
         ).strip()
 
+        whatsapp_id = str(
+            whatsapp_id or ""
+        ).strip()
+
+        if not whatsapp_id:
+
+            return (
+                "STEM AI : Identifiant utilisateur manquant."
+            )
+
         if not question:
 
             return (
@@ -1352,6 +1404,10 @@ def reflechir(
             )
 
         texte = str(texte).strip()
+
+        # Enregistrement des messages avec leur propriétaire.
+        # La base vérifie la correspondance entre user_id
+        # et l'identifiant externe de la conversation.
 
         db.save_message(
             conversation_id,
@@ -2363,20 +2419,16 @@ def lancer_stem():
     conversation_id = conversation["id"]
 
     print("\n======================================")
-    print("                 STEM AI")
+    print(f" STEM AI - BIENVENUE {nom.upper()}")
     print("======================================")
-
-    print(
-        "Bonjour ! Je suis là pour vous aider."
-    )
-
-    print(
-        "Que souhaitez-vous faire aujourd'hui ?"
-    )
 
     print(
         "Forfait :",
         obtenir_plan(user_id)
+    )
+
+    print(
+        "STEM : Ton compte est prêt."
     )
 
     afficher_aide()
@@ -2386,7 +2438,7 @@ def lancer_stem():
         try:
 
             question = input(
-                "\nVous : "
+                f"\n{nom} : "
             ).strip()
 
         except (EOFError, KeyboardInterrupt):
