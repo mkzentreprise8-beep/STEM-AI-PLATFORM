@@ -303,16 +303,38 @@
                             ＋
                         </button>
 
-                        <!-- RECONNAISSANCE VOCALE -->
+                        <input
+                            type="file"
+                            id="attachmentInput"
+                            class="visually-hidden-input"
+                            accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,text/csv"
+                        >
+                        <input
+                            type="file"
+                            id="photoInput"
+                            class="visually-hidden-input"
+                            accept="image/jpeg,image/png,image/webp"
+                            capture="environment"
+                        >
+
+                        <button
+                            type="button"
+                            class="composer-tool"
+                            id="photoBtn"
+                            aria-label="Prendre une photo"
+                            title="Prendre une photo"
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+                        </button>
 
                         <button
                             type="button"
                             class="composer-tool"
                             id="voiceBtn"
-                            aria-label="Commande vocale"
-                            title="Commande vocale"
+                            aria-label="Enregistrer un message vocal"
+                            title="Enregistrer un message vocal"
                         >
-                            🎙
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/></svg>
                         </button>
 
                     </div>
@@ -329,6 +351,8 @@
                     </button>
 
                 </div>
+
+                <div id="attachmentPreview" class="attachment-preview" hidden></div>
 
             </form>
 
