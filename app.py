@@ -1,14 +1,16 @@
 
 # ==========================================================
 # STEM AI PLATFORM
-# VERSION 0.4.0
+# VERSION 0.6.0
 # CENTRAL BRAIN 2.4.2
 # DATABASE 2.5.0
 # API 1.5.0
 # FASTAPI / PYDROID 3 / RENDER
 #
 # ARCHITECTURE :
-# WEB PLATFORM -> STEM API -> STEM BRAIN -> POSTGRESQL
+# PUBLIC WEBSITE (CHAT INTERFACE)
+# -> WEB PLATFORM -> STEM API
+# -> STEM BRAIN -> POSTGRESQL
 # ==========================================================
 
 import os
@@ -37,7 +39,7 @@ from pydantic import BaseModel, Field
 
 PLATFORM_NAME = "STEM AI PLATFORM"
 
-PLATFORM_VERSION = "0.4.0"
+PLATFORM_VERSION = "0.6.0"
 BRAIN_VERSION = "2.4.2"
 DATABASE_VERSION = "2.5.0"
 API_VERSION = "1.5.0"
@@ -108,12 +110,16 @@ def trouver_dossier_projet():
     candidats = []
 
     try:
-        candidats.append(Path(__file__).resolve().parent)
+        candidats.append(
+            Path(__file__).resolve().parent
+        )
     except Exception:
         pass
 
     try:
-        candidats.append(Path(sys.argv[0]).resolve().parent)
+        candidats.append(
+            Path(sys.argv[0]).resolve().parent
+        )
     except Exception:
         pass
 
@@ -130,7 +136,6 @@ def trouver_dossier_projet():
             ):
                 return parent
 
-    # Dernière possibilité : emplacement de app.py
     try:
         return Path(__file__).resolve().parent
     except Exception:
@@ -167,6 +172,11 @@ TEMPLATES_DIR.mkdir(
 )
 
 (STATIC_DIR / "js").mkdir(
+    parents=True,
+    exist_ok=True
+)
+
+(STATIC_DIR / "images").mkdir(
     parents=True,
     exist_ok=True
 )
@@ -256,7 +266,7 @@ templates = Jinja2Templates(
 
 
 # ==========================================================
-# 11. OUTILS DE COMMUNICATION AVEC STEM API
+# 11. COMMUNICATION AVEC STEM API
 # ==========================================================
 
 def obtenir_entetes_api():
@@ -347,14 +357,10 @@ async def appeler_stem_api(
 
 
 # ==========================================================
-# 12. PAGE D'ACCUEIL
+# 12. AFFICHAGE DE L'INTERFACE PRINCIPALE
 # ==========================================================
 
-@app.get(
-    "/",
-    response_class=HTMLResponse
-)
-async def home(request: Request):
+def afficher_interface_assistant(request: Request):
 
     obtenir_identite_web(request)
 
@@ -381,7 +387,69 @@ async def home(request: Request):
 
 
 # ==========================================================
-# 13. INFORMATIONS DE LA PLATEFORME
+# 13. ACCUEIL PRINCIPAL
+# ==========================================================
+
+@app.get(
+    "/",
+    response_class=HTMLResponse
+)
+async def home(request: Request):
+
+    return afficher_interface_assistant(request)
+
+
+# ==========================================================
+# 14. ACCÈS ALTERNATIF À L'ASSISTANT
+# ==========================================================
+
+@app.get(
+    "/platform",
+    response_class=HTMLResponse
+)
+async def platform(request: Request):
+
+    return afficher_interface_assistant(request)
+
+
+# ==========================================================
+# 15. PAGE DE DESCRIPTION
+# ==========================================================
+
+@app.get(
+    "/description",
+    response_class=HTMLResponse
+)
+async def description(request: Request):
+
+    obtenir_identite_web(request)
+
+    fichier_description = (
+        TEMPLATES_DIR / "description.html"
+    )
+
+    if not fichier_description.is_file():
+
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "Le fichier templates/description.html "
+                "est introuvable."
+            )
+        )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="description.html",
+        context={
+            "platform_name": "STEM AI",
+            "platform_version": PLATFORM_VERSION
+        }
+    )
+
+
+# ==========================================================
+# 16. INFORMATIONS DE LA PLATEFORME
 # ==========================================================
 
 @app.get("/platform/info")
@@ -403,7 +471,7 @@ async def platform_info():
 
 
 # ==========================================================
-# 14. ÉTAT DU SERVEUR
+# 17. ÉTAT DU SERVEUR
 # ==========================================================
 
 @app.get("/health")
@@ -446,7 +514,7 @@ async def health():
 
 
 # ==========================================================
-# 15. CHAT WEB
+# 18. CHAT WEB
 # ==========================================================
 
 @app.post("/web/chat")
@@ -473,7 +541,6 @@ async def web_chat(
 
     identity = obtenir_identite_web(request)
 
-    # Format attendu par STEM API 1.5.0
     payload = {
         "whatsapp_id": identity["whatsapp_id"],
         "nom": identity["nom"],
@@ -488,15 +555,22 @@ async def web_chat(
             payload
         )
 
-        # Compatibilité avec les formats de réponse
-        # possibles de STEM API.
+        if not isinstance(result, dict):
+
+            raise HTTPException(
+                status_code=502,
+                detail="Réponse STEM API invalide."
+            )
+
         answer = (
             result.get("response")
             or result.get("answer")
             or result.get("reply")
         )
 
-        if not answer and isinstance(result.get("data"), dict):
+        if not answer and isinstance(
+            result.get("data"), dict
+        ):
 
             data_result = result["data"]
 
@@ -554,7 +628,7 @@ async def web_chat(
 
 
 # ==========================================================
-# 16. DÉMARRAGE LOCAL
+# 19. DÉMARRAGE LOCAL
 # ==========================================================
 
 if __name__ == "__main__":
