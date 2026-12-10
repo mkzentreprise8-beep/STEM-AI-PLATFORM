@@ -1,9 +1,10 @@
+
 # ==========================================================
 # STEM AI - CENTRAL API
 # VERSION 1.5.0
-# API CONNECTEE A STEM BRAIN 2.3.0
+# CONNECTEE A STEM BRAIN 2.4.2
 # COMPATIBLE STEM DATABASE 2.4.0
-# PYDROID 3 / RENDER
+# FASTAPI / PYDROID 3 / RENDER
 # ==========================================================
 
 import os
@@ -16,8 +17,8 @@ import hmac
 import json
 import time
 import re
-from uuid import uuid4
 
+from uuid import uuid4
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict
@@ -33,7 +34,18 @@ from fastapi import (
 
 from pydantic import BaseModel, Field
 
-import stem_brain as brain
+
+# ==========================================================
+# IMPORT STEM BRAIN
+# Compatible avec :
+# uvicorn backend.stem_api:app
+# uvicorn stem_api:app depuis backend/
+# ==========================================================
+
+try:
+    from . import stem_brain as brain
+except ImportError:
+    import stem_brain as brain
 
 
 # ==========================================================
@@ -42,6 +54,18 @@ import stem_brain as brain
 
 API_VERSION = "1.5.0"
 
+BRAIN_VERSION = getattr(
+    brain,
+    "VERSION",
+    "2.4.2"
+)
+
+DATABASE_VERSION = getattr(
+    brain,
+    "DATABASE_VERSION",
+    "2.4.0"
+)
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(name)s - %(message)s"
@@ -49,14 +73,21 @@ logging.basicConfig(
 
 logger = logging.getLogger("STEM_AI")
 
+
 # ==========================================================
-# AUTHENTIFICATION APP : MOT DE PASSE + JETON JWT
+# AUTHENTIFICATION
+# MOT DE PASSE + JWT
 # ==========================================================
 
 JWT_ISSUER = "stem-ai"
 JWT_AUDIENCE = "stem-ai-app"
-JWT_LIFETIME_SECONDS = int(os.getenv("JWT_LIFETIME_SECONDS", "86400"))
+
+JWT_LIFETIME_SECONDS = int(
+    os.getenv("JWT_LIFETIME_SECONDS", "86400")
+)
+
 PBKDF2_ITERATIONS = 310000
+
 LOGIN_ATTEMPTS = {}
 LOGIN_WINDOW_SECONDS = 300
 LOGIN_MAX_ATTEMPTS = 8
@@ -67,27 +98,38 @@ def _b64url_encode(data: bytes) -> str:
 
 
 def _b64url_decode(value: str) -> bytes:
-    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    return base64.urlsafe_b64decode(
+        value + "=" * (-len(value) % 4)
+    )
 
 
 def _jwt_secret() -> bytes:
-    secret = os.getenv("JWT_SECRET_KEY", "").strip()
+
+    secret = os.getenv(
+        "JWT_SECRET_KEY",
+        ""
+    ).strip()
+
     if len(secret) < 32:
         raise HTTPException(
             status_code=503,
-            detail="JWT_SECRET_KEY doit contenir au moins 32 caractères."
+            detail="Configuration JWT invalide."
         )
+
     return secret.encode("utf-8")
 
 
 def _hash_password(password: str) -> str:
+
     salt = secrets.token_bytes(16)
+
     digest = hashlib.pbkdf2_hmac(
         "sha256",
         password.encode("utf-8"),
         salt,
         PBKDF2_ITERATIONS
     )
+
     return "pbkdf2_sha256${}${}${}".format(
         PBKDF2_ITERATIONS,
         _b64url_encode(salt),
@@ -96,27 +138,53 @@ def _hash_password(password: str) -> str:
 
 
 def _verify_password(password: str, stored: str) -> bool:
+
     try:
+
         algorithm, rounds, salt_text, digest_text = stored.split("$", 3)
+
         if algorithm != "pbkdf2_sha256":
             return False
+
+        iterations = int(rounds)
+
+        if iterations < 100000 or iterations > 2000000:
+            return False
+
         expected = _b64url_decode(digest_text)
+
         actual = hashlib.pbkdf2_hmac(
             "sha256",
             password.encode("utf-8"),
             _b64url_decode(salt_text),
-            int(rounds)
+            iterations
         )
-        return hmac.compare_digest(actual, expected)
+
+        return hmac.compare_digest(
+            actual,
+            expected
+        )
+
     except Exception:
         return False
 
 
-def _create_access_token(user: dict) -> tuple[str, str, str]:
+def _create_access_token(user: dict):
+
     now = int(time.time())
-    expires = now + max(900, min(JWT_LIFETIME_SECONDS, 604800))
+
+    expires = now + max(
+        900,
+        min(JWT_LIFETIME_SECONDS, 604800)
+    )
+
     jti = uuid4().hex
-    header = {"alg": "HS256", "typ": "JWT"}
+
+    header = {
+        "alg": "HS256",
+        "typ": "JWT"
+    }
+
     payload = {
         "iss": JWT_ISSUER,
         "aud": JWT_AUDIENCE,
@@ -126,172 +194,138 @@ def _create_access_token(user: dict) -> tuple[str, str, str]:
         "iat": now,
         "exp": expires
     }
-    head = _b64url_encode(json.dumps(
-        header, separators=(",", ":"), sort_keys=True
-    ).encode("utf-8"))
-    body = _b64url_encode(json.dumps(
-        payload, separators=(",", ":"), sort_keys=True
-    ).encode("utf-8"))
+
+    head = _b64url_encode(
+        json.dumps(
+            header,
+            separators=(",", ":"),
+            sort_keys=True
+        ).encode("utf-8")
+    )
+
+    body = _b64url_encode(
+        json.dumps(
+            payload,
+            separators=(",", ":"),
+            sort_keys=True
+        ).encode("utf-8")
+    )
+
     signing_input = f"{head}.{body}".encode("ascii")
+
     signature = hmac.new(
-        _jwt_secret(), signing_input, hashlib.sha256
+        _jwt_secret(),
+        signing_input,
+        hashlib.sha256
     ).digest()
-    token = f"{head}.{body}.{_b64url_encode(signature)}"
+
+    token = (
+        f"{head}.{body}."
+        f"{_b64url_encode(signature)}"
+    )
+
     expires_at = datetime.fromtimestamp(
-        expires, timezone.utc
+        expires,
+        timezone.utc
     ).isoformat()
+
     return token, jti, expires_at
 
 
 def _decode_access_token(token: str) -> dict:
+
     try:
+
         parts = token.split(".")
+
         if len(parts) != 3:
             raise ValueError("JWT invalide.")
+
         head, body, signature = parts
+
         expected = hmac.new(
             _jwt_secret(),
             f"{head}.{body}".encode("ascii"),
             hashlib.sha256
         ).digest()
-        if not hmac.compare_digest(expected, _b64url_decode(signature)):
+
+        if not hmac.compare_digest(
+            expected,
+            _b64url_decode(signature)
+        ):
             raise ValueError("Signature invalide.")
-        header = json.loads(_b64url_decode(head))
-        payload = json.loads(_b64url_decode(body))
+
+        header = json.loads(
+            _b64url_decode(head)
+        )
+
+        payload = json.loads(
+            _b64url_decode(body)
+        )
+
         now = int(time.time())
-        if header.get("alg") != "HS256" or header.get("typ") != "JWT":
-            raise ValueError("En-tête JWT invalide.")
+
+        if header.get("alg") != "HS256":
+            raise ValueError("Algorithme invalide.")
+
+        if header.get("typ") != "JWT":
+            raise ValueError("Type JWT invalide.")
+
         if payload.get("iss") != JWT_ISSUER:
             raise ValueError("Émetteur invalide.")
+
         if payload.get("aud") != JWT_AUDIENCE:
             raise ValueError("Audience invalide.")
+
         if int(payload.get("exp", 0)) <= now:
             raise ValueError("Jeton expiré.")
+
         if int(payload.get("iat", 0)) > now + 60:
             raise ValueError("Date du jeton invalide.")
+
         if not payload.get("jti") or not payload.get("sub"):
             raise ValueError("Claims JWT manquants.")
+
         return payload
+
     except HTTPException:
         raise
+
     except Exception:
+
         raise HTTPException(
             status_code=401,
             detail="Session invalide ou expirée."
         )
 
 
-def _authenticate_bearer(authorization: str = Header(default="")):
-    if not authorization.startswith("Bearer "):
+def _parse_session_expiry(value):
+
+    if not value:
         raise HTTPException(
             status_code=401,
-            detail="Jeton Bearer obligatoire."
-        )
-    payload = _decode_access_token(authorization[7:].strip())
-    db = obtenir_base()
-    session = db.get_auth_session(payload["jti"])
-    if not session or session.get("revoked_at"):
-        raise HTTPException(status_code=401, detail="Session révoquée.")
-    if int(session["user_id"]) != int(payload["sub"]):
-        raise HTTPException(status_code=401, detail="Session invalide.")
-    if session.get("status") != "active":
-        raise HTTPException(status_code=403, detail="Compte suspendu.")
-    if datetime.fromisoformat(session["expires_at"]) <= datetime.now(timezone.utc):
-        raise HTTPException(status_code=401, detail="Session expirée.")
-    return {
-        "id": int(session["user_id"]),
-        "whatsapp_id": session["whatsapp_id"],
-        "display_name": session["display_name"],
-        "email": session["email"],
-        "role": session["role"],
-        "status": session["status"],
-        "jti": payload["jti"]
-    }
-
-
-def _require_app_user(authorization: str = Header(default="")):
-    return _authenticate_bearer(authorization)
-
-
-def _require_app_admin(authorization: str = Header(default="")):
-    user = _authenticate_bearer(authorization)
-    if user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Droits administrateur requis.")
-    return user
-
-
-def _check_login_rate_limit(email: str):
-    key = str(email or "").strip().lower()
-    now = time.time()
-    attempts = [
-        stamp for stamp in LOGIN_ATTEMPTS.get(key, [])
-        if now - stamp < LOGIN_WINDOW_SECONDS
-    ]
-    if len(attempts) >= LOGIN_MAX_ATTEMPTS:
-        raise HTTPException(
-            status_code=429,
-            detail="Trop de tentatives. Réessaie dans quelques minutes."
-        )
-    attempts.append(now)
-    LOGIN_ATTEMPTS[key] = attempts
-
-
-def _public_user(user: dict) -> dict:
-    return {
-        "id": user["id"],
-        "name": user.get("display_name"),
-        "email": user.get("email"),
-        "role": user.get("role", "user"),
-        "status": user.get("status", "active")
-    }
-
-
-
-# ==========================================================
-# SECURITE API
-# ==========================================================
-
-def verifier_cle_api(api_key: str):
-
-    cle_attendue = os.getenv(
-        "STEM_API_KEY", ""
-    ).strip()
-
-    if not cle_attendue:
-        raise HTTPException(
-            status_code=503,
-            detail="Configuration de securite absente."
+            detail="Date d'expiration de session absente."
         )
 
-    if not api_key or not secrets.compare_digest(
-        api_key.strip(),
-        cle_attendue
-    ):
+    try:
+
+        if isinstance(value, datetime):
+            expiry = value
+        else:
+            expiry = datetime.fromisoformat(
+                str(value).replace("Z", "+00:00")
+            )
+
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+
+        return expiry.astimezone(timezone.utc)
+
+    except Exception:
+
         raise HTTPException(
             status_code=401,
-            detail="Acces non autorise."
-        )
-
-
-def verifier_cle_admin(admin_key: str):
-
-    cle_attendue = os.getenv(
-        "STEM_ADMIN_KEY", ""
-    ).strip()
-
-    if not cle_attendue:
-        raise HTTPException(
-            status_code=503,
-            detail="Cle administrateur non configuree."
-        )
-
-    if not admin_key or not secrets.compare_digest(
-        admin_key.strip(),
-        cle_attendue
-    ):
-        raise HTTPException(
-            status_code=403,
-            detail="Acces administrateur refuse."
+            detail="Date de session invalide."
         )
 
 
@@ -301,12 +335,16 @@ def verifier_cle_admin(admin_key: str):
 
 def obtenir_base():
 
-    db = getattr(brain, "db", None)
+    db = getattr(
+        brain,
+        "db",
+        None
+    )
 
     if db is None:
         raise HTTPException(
             status_code=503,
-            detail="Base de donnees non initialisee."
+            detail="Base de données non initialisée."
         )
 
     return db
@@ -316,7 +354,11 @@ def obtenir_methode(objet, noms):
 
     for nom in noms:
 
-        methode = getattr(objet, nom, None)
+        methode = getattr(
+            objet,
+            nom,
+            None
+        )
 
         if callable(methode):
             return methode
@@ -326,12 +368,15 @@ def obtenir_methode(objet, noms):
 
 def appeler_brain(noms, *args, **kwargs):
 
-    methode = obtenir_methode(brain, noms)
+    methode = obtenir_methode(
+        brain,
+        noms
+    )
 
     if methode is None:
 
         logger.error(
-            "Methode STEM Brain introuvable : %s",
+            "Méthode STEM Brain introuvable : %s",
             noms
         )
 
@@ -341,7 +386,11 @@ def appeler_brain(noms, *args, **kwargs):
         )
 
     try:
-        return methode(*args, **kwargs)
+
+        return methode(
+            *args,
+            **kwargs
+        )
 
     except HTTPException:
         raise
@@ -366,20 +415,39 @@ def appeler_brain(noms, *args, **kwargs):
         )
 
 
+def obtenir_champ(objet, *noms, default=None):
+
+    if isinstance(objet, dict):
+
+        for nom in noms:
+
+            if nom in objet:
+                return objet[nom]
+
+    else:
+
+        for nom in noms:
+
+            valeur = getattr(
+                objet,
+                nom,
+                None
+            )
+
+            if valeur is not None:
+                return valeur
+
+    return default
+
+
 def verifier_utilisateur_id(user_id):
 
     user_id = str(user_id).strip()
 
-    if not user_id:
+    if not user_id or len(user_id) > 64:
         raise HTTPException(
             status_code=400,
             detail="Identifiant utilisateur invalide."
-        )
-
-    if len(user_id) > 64:
-        raise HTTPException(
-            status_code=400,
-            detail="Identifiant utilisateur trop long."
         )
 
     return user_id
@@ -396,7 +464,7 @@ def convertir_user_id(user_id):
 
         raise HTTPException(
             status_code=400,
-            detail="L'identifiant utilisateur doit etre numerique."
+            detail="L'identifiant utilisateur doit être numérique."
         )
 
 
@@ -411,27 +479,6 @@ def exiger_champ(donnees, champ):
         )
 
     return valeur
-
-
-def obtenir_champ(objet, *noms, default=None):
-
-    if isinstance(objet, dict):
-
-        for nom in noms:
-
-            if nom in objet:
-                return objet[nom]
-
-    else:
-
-        for nom in noms:
-
-            valeur = getattr(objet, nom, None)
-
-            if valeur is not None:
-                return valeur
-
-    return default
 
 
 def obtenir_conversation_id(conversation):
@@ -454,7 +501,12 @@ def verifier_plan(plan):
 
     plan = str(plan).strip().upper()
 
-    if plan not in ("FREE", "PLUS", "PREMIUM", "PRO"):
+    if plan not in (
+        "FREE",
+        "PLUS",
+        "PREMIUM",
+        "PRO"
+    ):
         raise HTTPException(
             status_code=400,
             detail="Plan invalide."
@@ -467,7 +519,11 @@ def verifier_devise(currency):
 
     currency = str(currency).strip().upper()
 
-    if currency not in ("USD", "CDF", "EUR"):
+    if currency not in (
+        "USD",
+        "CDF",
+        "EUR"
+    ):
         raise HTTPException(
             status_code=400,
             detail="Devise non prise en charge."
@@ -480,13 +536,14 @@ def verifier_duree(plan, duration_days):
 
     if duration_days is None:
 
-        if plan == "FREE":
-            return 0
+        durees_defaut = {
+            "FREE": 0,
+            "PLUS": 7,
+            "PREMIUM": 30,
+            "PRO": 30
+        }
 
-        if plan == "PLUS":
-            return 7
-
-        return 30
+        return durees_defaut[plan]
 
     try:
         duration_days = int(duration_days)
@@ -495,7 +552,7 @@ def verifier_duree(plan, duration_days):
 
         raise HTTPException(
             status_code=400,
-            detail="Duree invalide."
+            detail="Durée invalide."
         )
 
     durees_autorisees = {
@@ -508,7 +565,7 @@ def verifier_duree(plan, duration_days):
     if duration_days not in durees_autorisees[plan]:
         raise HTTPException(
             status_code=400,
-            detail="Duree non autorisee pour ce plan."
+            detail="Durée non autorisée pour ce plan."
         )
 
     return duration_days
@@ -544,10 +601,182 @@ def obtenir_whatsapp_id(utilisateur):
     if not whatsapp_id:
         raise HTTPException(
             status_code=404,
-            detail="Identifiant WhatsApp introuvable."
+            detail="Identifiant utilisateur introuvable."
         )
 
     return whatsapp_id
+
+
+def _public_user(user: dict) -> dict:
+
+    return {
+        "id": user["id"],
+        "name": user.get("display_name"),
+        "email": user.get("email"),
+        "role": user.get("role", "user"),
+        "status": user.get("status", "active")
+    }
+
+
+# ==========================================================
+# AUTHENTIFICATION BEARER
+# ==========================================================
+
+def _authenticate_bearer(
+    authorization: str = Header(default="")
+):
+
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=401,
+            detail="Jeton Bearer obligatoire."
+        )
+
+    token = authorization[7:].strip()
+
+    payload = _decode_access_token(token)
+
+    db = obtenir_base()
+
+    session = db.get_auth_session(
+        payload["jti"]
+    )
+
+    if not session or session.get("revoked_at"):
+        raise HTTPException(
+            status_code=401,
+            detail="Session révoquée ou inexistante."
+        )
+
+    if int(session["user_id"]) != int(payload["sub"]):
+        raise HTTPException(
+            status_code=401,
+            detail="Session invalide."
+        )
+
+    if session.get("status") != "active":
+        raise HTTPException(
+            status_code=403,
+            detail="Compte suspendu."
+        )
+
+    expiry = _parse_session_expiry(
+        session.get("expires_at")
+    )
+
+    if expiry <= datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=401,
+            detail="Session expirée."
+        )
+
+    return {
+        "id": int(session["user_id"]),
+        "whatsapp_id": session["whatsapp_id"],
+        "display_name": session["display_name"],
+        "email": session["email"],
+        "role": session["role"],
+        "status": session["status"],
+        "jti": payload["jti"]
+    }
+
+
+def _require_app_user(
+    authorization: str = Header(default="")
+):
+    return _authenticate_bearer(authorization)
+
+
+def _require_app_admin(
+    authorization: str = Header(default="")
+):
+
+    user = _authenticate_bearer(authorization)
+
+    if user.get("role") != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Droits administrateur requis."
+        )
+
+    return user
+
+
+# ==========================================================
+# LIMITATION DES TENTATIVES DE CONNEXION
+# ==========================================================
+
+def _check_login_rate_limit(email: str):
+
+    key = str(email or "").strip().lower()
+
+    now = time.time()
+
+    attempts = [
+        stamp
+        for stamp in LOGIN_ATTEMPTS.get(key, [])
+        if now - stamp < LOGIN_WINDOW_SECONDS
+    ]
+
+    if len(attempts) >= LOGIN_MAX_ATTEMPTS:
+        raise HTTPException(
+            status_code=429,
+            detail="Trop de tentatives. Réessaie dans quelques minutes."
+        )
+
+    attempts.append(now)
+
+    LOGIN_ATTEMPTS[key] = attempts
+
+
+# ==========================================================
+# SECURITE API
+# ==========================================================
+
+def verifier_cle_api(api_key: str):
+
+    cle_attendue = os.getenv(
+        "STEM_API_KEY",
+        ""
+    ).strip()
+
+    if not cle_attendue:
+        raise HTTPException(
+            status_code=503,
+            detail="Configuration de sécurité absente."
+        )
+
+    if not api_key or not secrets.compare_digest(
+        api_key.strip(),
+        cle_attendue
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Accès non autorisé."
+        )
+
+
+def verifier_cle_admin(admin_key: str):
+
+    cle_attendue = os.getenv(
+        "STEM_ADMIN_KEY",
+        ""
+    ).strip()
+
+    if not cle_attendue:
+        raise HTTPException(
+            status_code=503,
+            detail="Clé administrateur non configurée."
+        )
+
+    if not admin_key or not secrets.compare_digest(
+        admin_key.strip(),
+        cle_attendue
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Accès administrateur refusé."
+        )
 
 
 # ==========================================================
@@ -577,16 +806,19 @@ async def lifespan(app: FastAPI):
         if not initialisation:
             raise RuntimeError(
                 "Impossible d'initialiser le client Gemini. "
-                "Verifie GEMINI_API_KEY."
+                "Vérifie GEMINI_API_KEY."
             )
 
         obtenir_base()
 
-        if os.getenv("STEM_ENV", "development").lower() == "production":
+        if os.getenv(
+            "STEM_ENV",
+            "development"
+        ).lower() == "production":
             _jwt_secret()
 
         logger.info(
-            "STEM AI initialise avec succes."
+            "STEM AI initialisé avec succès."
         )
 
         yield
@@ -602,18 +834,22 @@ async def lifespan(app: FastAPI):
     finally:
 
         logger.info(
-            "Arret de STEM AI..."
+            "Arrêt de STEM AI..."
         )
 
         try:
 
-            db = getattr(brain, "db", None)
+            db = getattr(
+                brain,
+                "db",
+                None
+            )
 
             if db is not None:
                 db.close()
 
                 logger.info(
-                    "Base de donnees fermee."
+                    "Base de données fermée."
                 )
 
         except Exception:
@@ -668,51 +904,123 @@ class ChatResponse(BaseModel):
     response: str
 
 
+class RegisterRequest(BaseModel):
+
+    name: str = Field(
+        min_length=2,
+        max_length=100
+    )
+
+    email: str = Field(
+        min_length=5,
+        max_length=254
+    )
+
+    password: str = Field(
+        min_length=10,
+        max_length=128
+    )
+
+
+class LoginRequest(BaseModel):
+
+    email: str = Field(
+        min_length=5,
+        max_length=254
+    )
+
+    password: str = Field(
+        min_length=1,
+        max_length=128
+    )
+
+
+class AppChatRequest(BaseModel):
+
+    message: str = Field(
+        min_length=1,
+        max_length=12000
+    )
+
 
 # ==========================================================
 # AUTHENTIFICATION DE L'APPLICATION
 # ==========================================================
 
-class RegisterRequest(BaseModel):
-    name: str = Field(min_length=2, max_length=100)
-    email: str = Field(min_length=5, max_length=254)
-    password: str = Field(min_length=10, max_length=128)
-
-
-class LoginRequest(BaseModel):
-    email: str = Field(min_length=5, max_length=254)
-    password: str = Field(min_length=1, max_length=128)
-
-
-class AppChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=12000)
-
-
 @app.post("/auth/register")
 def auth_register(data: RegisterRequest):
+
     email = data.email.strip().lower()
     name = data.name.strip()
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-        raise HTTPException(status_code=422, detail="Adresse e-mail invalide.")
+
+    if not re.fullmatch(
+        r"[^@\s]+@[^@\s]+\.[^@\s]+",
+        email
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Adresse e-mail invalide."
+        )
+
     if len(name) < 2:
-        raise HTTPException(status_code=422, detail="Nom invalide.")
-    if data.password.strip() != data.password or len(data.password) < 10:
+        raise HTTPException(
+            status_code=422,
+            detail="Nom invalide."
+        )
+
+    if (
+        data.password.strip() != data.password
+        or len(data.password) < 10
+    ):
         raise HTTPException(
             status_code=422,
             detail="Le mot de passe doit contenir au moins 10 caractères sans espaces aux extrémités."
         )
+
     db = obtenir_base()
+
     if db.get_user_by_email(email):
-        raise HTTPException(status_code=409, detail="Cette adresse e-mail est déjà utilisée.")
+        raise HTTPException(
+            status_code=409,
+            detail="Cette adresse e-mail est déjà utilisée."
+        )
+
     try:
-        user = db.create_app_user(email, _hash_password(data.password), name)
+
+        user = db.create_app_user(
+            email,
+            _hash_password(data.password),
+            name
+        )
+
     except Exception as erreur:
-        logger.exception("Échec création compte.")
-        if "unique" in str(erreur).lower() or "duplicate" in str(erreur).lower():
-            raise HTTPException(status_code=409, detail="Cette adresse e-mail est déjà utilisée.")
-        raise HTTPException(status_code=500, detail="Création du compte impossible.")
+
+        logger.exception(
+            "Échec création compte."
+        )
+
+        if (
+            "unique" in str(erreur).lower()
+            or "duplicate" in str(erreur).lower()
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Cette adresse e-mail est déjà utilisée."
+            )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Création du compte impossible."
+        )
+
     token, jti, expires_at = _create_access_token(user)
-    db.create_auth_session(user["id"], jti, expires_at)
+
+    db.create_auth_session(
+        user["id"],
+        jti,
+        expires_at
+    )
+
     return {
         "access_token": token,
         "token_type": "Bearer",
@@ -723,21 +1031,44 @@ def auth_register(data: RegisterRequest):
 
 @app.post("/auth/login")
 def auth_login(data: LoginRequest):
+
     email = data.email.strip().lower()
+
     _check_login_rate_limit(email)
-    user = obtenir_base().get_user_by_email(email)
-    # Même message pour e-mail inconnu et mauvais mot de passe.
+
+    db = obtenir_base()
+
+    user = db.get_user_by_email(email)
+
     if (
         not user
         or not user.get("password_hash")
-        or not _verify_password(data.password, user["password_hash"])
+        or not _verify_password(
+            data.password,
+            user["password_hash"]
+        )
     ):
-        raise HTTPException(status_code=401, detail="Identifiants incorrects.")
+        raise HTTPException(
+            status_code=401,
+            detail="Identifiants incorrects."
+        )
+
     if user.get("status") != "active":
-        raise HTTPException(status_code=403, detail="Compte suspendu.")
+        raise HTTPException(
+            status_code=403,
+            detail="Compte suspendu."
+        )
+
     LOGIN_ATTEMPTS.pop(email, None)
+
     token, jti, expires_at = _create_access_token(user)
-    obtenir_base().create_auth_session(user["id"], jti, expires_at)
+
+    db.create_auth_session(
+        user["id"],
+        jti,
+        expires_at
+    )
+
     return {
         "access_token": token,
         "token_type": "Bearer",
@@ -747,19 +1078,31 @@ def auth_login(data: LoginRequest):
 
 
 @app.post("/auth/logout")
-def auth_logout(user: dict = Depends(_require_app_user)):
-    obtenir_base().revoke_auth_session(user["jti"])
-    return {"status": "logged_out"}
+def auth_logout(
+    user: dict = Depends(_require_app_user)
+):
+
+    obtenir_base().revoke_auth_session(
+        user["jti"]
+    )
+
+    return {
+        "status": "logged_out"
+    }
 
 
 @app.get("/auth/me")
-def auth_me(user: dict = Depends(_require_app_user)):
-    return {"user": _public_user(user)}
+def auth_me(
+    user: dict = Depends(_require_app_user)
+):
+
+    return {
+        "user": _public_user(user)
+    }
 
 
 # ==========================================================
-# API PRIVÉE POUR L'APPLICATION MOBILE / WEB
-# L'identité est déduite du jeton, jamais du user_id envoyé par le client.
+# API PRIVEE POUR L'APPLICATION WEB / MOBILE
 # ==========================================================
 
 @app.post("/app/chat")
@@ -767,28 +1110,54 @@ def app_chat(
     data: AppChatRequest,
     user: dict = Depends(_require_app_user)
 ):
+
     message = data.message.strip()
+
     if not message:
-        raise HTTPException(status_code=422, detail="Message vide.")
+        raise HTTPException(
+            status_code=422,
+            detail="Message vide."
+        )
+
     try:
+
         answer = brain.reflechir(
             message,
             user["whatsapp_id"],
             user["display_name"] or "Utilisateur"
         )
+
+        if answer is None:
+            raise RuntimeError(
+                "Aucune réponse du Brain."
+            )
+
         return {
             "service": "STEM AI",
             "response": str(answer),
             "user": _public_user(user)
         }
+
     except Exception:
-        logger.exception("Erreur /app/chat.")
-        raise HTTPException(status_code=500, detail="Erreur interne de STEM AI.")
+
+        logger.exception(
+            "Erreur /app/chat."
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Erreur interne de STEM AI."
+        )
 
 
 @app.get("/app/profile")
-def app_profile(user: dict = Depends(_require_app_user)):
-    return {"user": _public_user(user)}
+def app_profile(
+    user: dict = Depends(_require_app_user)
+):
+
+    return {
+        "user": _public_user(user)
+    }
 
 
 @app.put("/app/profile")
@@ -796,55 +1165,129 @@ def app_update_profile(
     data: Dict[str, Any] = Body(...),
     user: dict = Depends(_require_app_user)
 ):
-    name = str(data.get("name", "")).strip()
+
+    name = str(
+        data.get("name", "")
+    ).strip()
+
     if not name or len(name) > 100:
-        raise HTTPException(status_code=422, detail="Nom invalide.")
-    ok = obtenir_base().update_user_profile(user["id"], name)
+        raise HTTPException(
+            status_code=422,
+            detail="Nom invalide."
+        )
+
+    ok = obtenir_base().update_user_profile(
+        user["id"],
+        name
+    )
+
     if not ok:
-        raise HTTPException(status_code=404, detail="Compte introuvable.")
-    return {"status": "updated", "user": {**_public_user(user), "name": name}}
+        raise HTTPException(
+            status_code=404,
+            detail="Compte introuvable."
+        )
+
+    return {
+        "status": "updated",
+        "user": {
+            **_public_user(user),
+            "name": name
+        }
+    }
 
 
 @app.get("/app/subscription")
-def app_subscription(user: dict = Depends(_require_app_user)):
+def app_subscription(
+    user: dict = Depends(_require_app_user)
+):
+
     subscription = appeler_brain(
-        ["obtenir_informations_abonnement"], user["id"]
+        ["obtenir_informations_abonnement"],
+        user["id"]
     )
-    return {"subscription": subscription}
+
+    return {
+        "subscription": subscription
+    }
 
 
 @app.get("/app/usage")
-def app_usage(user: dict = Depends(_require_app_user)):
-    usage = appeler_brain(["obtenir_utilisation"], user["id"])
-    return {"usage": usage}
+def app_usage(
+    user: dict = Depends(_require_app_user)
+):
+
+    usage = appeler_brain(
+        ["obtenir_utilisation"],
+        user["id"]
+    )
+
+    return {
+        "usage": usage
+    }
 
 
 @app.get("/app/history")
 def app_history(
-    limit: int = Query(default=50, ge=1, le=200),
+    limit: int = Query(
+        default=50,
+        ge=1,
+        le=200
+    ),
     user: dict = Depends(_require_app_user)
 ):
+
     conversation = appeler_brain(
-        ["obtenir_conversation"], user["whatsapp_id"], "private"
+        ["obtenir_conversation"],
+        user["whatsapp_id"],
+        "private"
     )
-    conversation_id = obtenir_conversation_id(conversation)
+
+    conversation_id = obtenir_conversation_id(
+        conversation
+    )
+
     if conversation_id is None:
-        return {"total": 0, "history": []}
+        return {
+            "total": 0,
+            "history": []
+        }
+
     history = appeler_brain(
-        ["obtenir_historique_brut"], conversation_id, limit
+        ["obtenir_historique_brut"],
+        conversation_id,
+        limit
     ) or []
-    return {"total": len(history), "history": history}
+
+    return {
+        "total": len(history),
+        "history": history
+    }
 
 
 @app.delete("/app/history")
-def app_clear_history(user: dict = Depends(_require_app_user)):
-    return supprimer_historique_interne(user["id"])
+def app_clear_history(
+    user: dict = Depends(_require_app_user)
+):
+
+    return supprimer_historique_interne(
+        user["id"]
+    )
 
 
 @app.get("/app/memory")
-def app_memory(user: dict = Depends(_require_app_user)):
-    memories = appeler_brain(["obtenir_memoires_brutes"], user["id"]) or []
-    return {"total": len(memories), "memories": memories}
+def app_memory(
+    user: dict = Depends(_require_app_user)
+):
+
+    memories = appeler_brain(
+        ["obtenir_memoires_brutes"],
+        user["id"]
+    ) or []
+
+    return {
+        "total": len(memories),
+        "memories": memories
+    }
 
 
 @app.post("/app/memory")
@@ -852,12 +1295,74 @@ def app_save_memory(
     data: Dict[str, Any] = Body(...),
     user: dict = Depends(_require_app_user)
 ):
-    key = str(data.get("key", "")).strip()
-    value = str(data.get("value", "")).strip()
-    if not key or len(key) > 100 or not value or len(value) > 2000:
-        raise HTTPException(status_code=422, detail="Données mémoire invalides.")
-    result = appeler_brain(["enregistrer_memoire"], user["id"], key, value)
-    return {"status": "saved", "result": result}
+
+    key = str(
+        data.get("key", "")
+    ).strip()
+
+    value = str(
+        data.get("value", "")
+    ).strip()
+
+    if (
+        not key
+        or len(key) > 100
+        or not value
+        or len(value) > 2000
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Données mémoire invalides."
+        )
+
+    result = appeler_brain(
+        ["enregistrer_memoire"],
+        user["id"],
+        key,
+        value
+    )
+
+    return {
+        "status": "saved",
+        "result": result
+    }
+
+
+@app.put("/app/memory/{memory_key}")
+def app_update_memory(
+    memory_key: str,
+    data: Dict[str, Any] = Body(...),
+    user: dict = Depends(_require_app_user)
+):
+
+    value = str(
+        data.get("value", "")
+    ).strip()
+
+    if not memory_key.strip() or len(memory_key) > 100:
+        raise HTTPException(
+            status_code=422,
+            detail="Clé mémoire invalide."
+        )
+
+    if not value or len(value) > 2000:
+        raise HTTPException(
+            status_code=422,
+            detail="Valeur mémoire invalide."
+        )
+
+    result = appeler_brain(
+        ["modifier_memoire"],
+        user["id"],
+        memory_key,
+        value
+    )
+
+    return {
+        "status": "updated",
+        "key": memory_key,
+        "result": result
+    }
 
 
 @app.delete("/app/memory/{memory_key}")
@@ -865,8 +1370,17 @@ def app_delete_memory(
     memory_key: str,
     user: dict = Depends(_require_app_user)
 ):
-    result = appeler_brain(["supprimer_memoire"], user["id"], memory_key)
-    return {"status": "deleted", "result": result}
+
+    result = appeler_brain(
+        ["supprimer_memoire"],
+        user["id"],
+        memory_key
+    )
+
+    return {
+        "status": "deleted",
+        "result": result
+    }
 
 
 # ==========================================================
@@ -880,9 +1394,10 @@ def accueil():
         "service": "STEM AI",
         "status": "online",
         "version": API_VERSION,
-        "brain_version": "2.3.0",
-        "database_version": "2.4.0",
-        "message": "Bienvenue sur STEM AI API"
+        "brain_version": BRAIN_VERSION,
+        "database_version": DATABASE_VERSION,
+        "message": "Bienvenue sur STEM AI API",
+        "creator": "MKZ ENTREPRISE"
     }
 
 
@@ -922,7 +1437,8 @@ def system_info(
     return {
         "service": "STEM AI",
         "version": API_VERSION,
-        "brain_version": "2.3.0",
+        "brain_version": BRAIN_VERSION,
+        "database_version": DATABASE_VERSION,
         "database_configured": db is not None,
         "database_engine": (
             "PostgreSQL"
@@ -966,7 +1482,7 @@ def verifier_base(
             or resultat.get("status") != "connected"
         ):
             raise RuntimeError(
-                "Base non connectee."
+                "Base non connectée."
             )
 
         return {
@@ -983,12 +1499,12 @@ def verifier_base(
     except Exception:
 
         logger.exception(
-            "Erreur de verification de la base."
+            "Erreur de vérification de la base."
         )
 
         raise HTTPException(
             status_code=503,
-            detail="Base de donnees indisponible."
+            detail="Base de données indisponible."
         )
 
 
@@ -1032,7 +1548,7 @@ def discuter(
 
         if reponse is None:
             raise RuntimeError(
-                "Aucune reponse du cerveau."
+                "Aucune réponse du cerveau."
             )
 
         return ChatResponse(
@@ -1119,9 +1635,7 @@ def liste_utilisateurs(
 
     utilisateurs = appeler_brain(
         ["obtenir_tous_utilisateurs"]
-    )
-
-    utilisateurs = utilisateurs or []
+    ) or []
 
     return {
         "total": len(utilisateurs),
@@ -1186,21 +1700,18 @@ def modifier_profil_utilisateur(
         user_id
     )
 
-    nom = exiger_champ(
-        donnees,
-        "display_name"
-    )
+    nom = str(
+        exiger_champ(donnees, "display_name")
+    ).strip()
 
-    nom = str(nom).strip()
-
-    if len(nom) > 100:
+    if not nom or len(nom) > 100:
         raise HTTPException(
             status_code=400,
-            detail="Le nom est trop long."
+            detail="Nom invalide."
         )
 
     resultat = appeler_brain(
-        ["modifier_profil"],
+        ["modifier_profil", "modifier_profil_utilisateur"],
         convertir_user_id(user_id),
         nom
     )
@@ -1426,6 +1937,44 @@ def historique_conversation(
     }
 
 
+def supprimer_historique_interne(user_id):
+
+    utilisateur = obtenir_utilisateur_existant(
+        user_id
+    )
+
+    whatsapp_id = obtenir_whatsapp_id(
+        utilisateur
+    )
+
+    conversation = appeler_brain(
+        ["obtenir_conversation"],
+        whatsapp_id,
+        "private"
+    )
+
+    conversation_id = obtenir_conversation_id(
+        conversation
+    )
+
+    if conversation_id is None:
+        return {
+            "status": "success",
+            "message": "Aucune conversation à réinitialiser."
+        }
+
+    resultat = appeler_brain(
+        ["nettoyer_conversation"],
+        conversation_id,
+        convertir_user_id(user_id)
+    )
+
+    return {
+        "status": "success",
+        "result": resultat
+    }
+
+
 @app.delete("/chat/history/{user_id}")
 def supprimer_historique(
     user_id: str,
@@ -1461,44 +2010,6 @@ def reinitialiser_conversation(
     return supprimer_historique_interne(
         user_id
     )
-
-
-def supprimer_historique_interne(user_id):
-
-    utilisateur = obtenir_utilisateur_existant(
-        user_id
-    )
-
-    whatsapp_id = obtenir_whatsapp_id(
-        utilisateur
-    )
-
-    conversation = appeler_brain(
-        ["obtenir_conversation"],
-        whatsapp_id,
-        "private"
-    )
-
-    conversation_id = obtenir_conversation_id(
-        conversation
-    )
-
-    if conversation_id is None:
-        return {
-            "status": "success",
-            "message": "Aucune conversation a reinitialiser."
-        }
-
-    resultat = appeler_brain(
-        ["nettoyer_conversation"],
-        conversation_id,
-        convertir_user_id(user_id)
-    )
-
-    return {
-        "status": "success",
-        "result": resultat
-    }
 
 
 # ==========================================================
@@ -1552,16 +2063,16 @@ def enregistrer_memoire_utilisateur(
         exiger_champ(donnees, "value")
     ).strip()
 
-    if len(cle) > 100:
+    if not cle or len(cle) > 100:
         raise HTTPException(
             status_code=400,
-            detail="La cle de memoire est trop longue."
+            detail="Clé de mémoire invalide."
         )
 
-    if len(valeur) > 2000:
+    if not valeur or len(valeur) > 2000:
         raise HTTPException(
             status_code=400,
-            detail="La valeur de memoire est trop longue."
+            detail="Valeur de mémoire invalide."
         )
 
     resultat = appeler_brain(
@@ -1601,13 +2112,13 @@ def modifier_memoire_utilisateur(
     if not memory_key.strip():
         raise HTTPException(
             status_code=400,
-            detail="Cle de memoire obligatoire."
+            detail="Clé de mémoire obligatoire."
         )
 
-    if len(memory_key) > 100 or len(valeur) > 2000:
+    if len(memory_key) > 100 or not valeur or len(valeur) > 2000:
         raise HTTPException(
             status_code=400,
-            detail="Donnees de memoire trop longues."
+            detail="Données de mémoire invalides."
         )
 
     resultat = appeler_brain(
@@ -1645,7 +2156,7 @@ def supprimer_toutes_memoires(
 
     return {
         "status": "success",
-        "message": "Memoires utilisateur supprimees.",
+        "message": "Mémoires utilisateur supprimées.",
         "result": resultat
     }
 
@@ -1703,7 +2214,7 @@ def creer_paiement_api(
     if plan == "FREE":
         raise HTTPException(
             status_code=400,
-            detail="Le plan FREE ne necessite aucun paiement."
+            detail="Le plan FREE ne nécessite aucun paiement."
         )
 
     currency = verifier_devise(
@@ -1718,16 +2229,16 @@ def creer_paiement_api(
         exiger_champ(donnees, "method")
     ).strip()
 
-    if len(reference) > 150:
+    if not reference or len(reference) > 150:
         raise HTTPException(
             status_code=400,
-            detail="Reference de paiement trop longue."
+            detail="Référence de paiement invalide."
         )
 
-    if len(method) > 100:
+    if not method or len(method) > 100:
         raise HTTPException(
             status_code=400,
-            detail="Methode de paiement trop longue."
+            detail="Méthode de paiement invalide."
         )
 
     duration_days = verifier_duree(
@@ -1735,9 +2246,57 @@ def creer_paiement_api(
         donnees.get("duration_days")
     )
 
+    tarifs_usd = {
+        ("PLUS", 7): 1.99,
+        ("PLUS", 14): 7.99,
+        ("PREMIUM", 30): 25.00,
+        ("PRO", 30): 35.00
+    }
+
     amount = donnees.get("amount")
 
-    if amount is not None:
+    if currency == "USD":
+
+        montant_attendu = tarifs_usd.get(
+            (plan, duration_days)
+        )
+
+        if montant_attendu is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Combinaison plan et durée invalide."
+            )
+
+        if amount is not None:
+
+            try:
+                montant_envoye = round(
+                    float(amount),
+                    2
+                )
+
+            except (ValueError, TypeError):
+
+                raise HTTPException(
+                    status_code=400,
+                    detail="Montant invalide."
+                )
+
+            if montant_envoye != montant_attendu:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Le montant ne correspond pas au tarif officiel."
+                )
+
+        amount = montant_attendu
+
+    else:
+
+        if amount is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Un montant est obligatoire pour cette devise."
+            )
 
         try:
             amount = float(amount)
@@ -1752,14 +2311,8 @@ def creer_paiement_api(
         if amount <= 0:
             raise HTTPException(
                 status_code=400,
-                detail="Le montant doit etre positif."
+                detail="Le montant doit être positif."
             )
-
-    if currency != "USD" and amount is None:
-        raise HTTPException(
-            status_code=400,
-            detail="Un montant est obligatoire pour cette devise."
-        )
 
     obtenir_utilisateur_existant(user_id)
 
@@ -1796,7 +2349,7 @@ def verifier_paiement(
     if not reference:
         raise HTTPException(
             status_code=400,
-            detail="Reference obligatoire."
+            detail="Référence obligatoire."
         )
 
     paiement = appeler_brain(
@@ -1872,7 +2425,7 @@ def valider_paiement_admin(
     if not reference:
         raise HTTPException(
             status_code=400,
-            detail="Reference obligatoire."
+            detail="Référence obligatoire."
         )
 
     resultat = appeler_brain(
@@ -2046,16 +2599,20 @@ def modifier_statut_utilisateur_api(
         exiger_champ(donnees, "status")
     ).strip().lower()
 
-    # Le Brain 2.3.0 accepte uniquement ces deux statuts.
-
-    if statut not in ("active", "suspended"):
+    if statut not in (
+        "active",
+        "suspended"
+    ):
         raise HTTPException(
             status_code=400,
-            detail="Statut utilisateur invalide. Valeurs : active ou suspended."
+            detail="Statut invalide. Valeurs : active ou suspended."
         )
 
     resultat = appeler_brain(
-        ["modifier_statut_utilisateur"],
+        [
+            "modifier_statut_utilisateur",
+            "changer_statut_utilisateur"
+        ],
         whatsapp_id,
         statut
     )
