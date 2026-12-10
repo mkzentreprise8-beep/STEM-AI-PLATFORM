@@ -52,7 +52,7 @@ except ImportError:
 # CONFIGURATION
 # ==========================================================
 
-API_VERSION = "1.6.0"
+API_VERSION = "1.7.0"
 
 BRAIN_VERSION = getattr(
     brain,
@@ -1169,15 +1169,17 @@ async def app_analyze(
 ):
     """Analyse un fichier pour le compte authentifié, sans exposer d'identifiant client."""
     allowed_types = {
-        "image/jpeg", "image/png", "image/webp",
+        "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif",
         "application/pdf", "text/plain", "text/csv",
-        "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav"
+        "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/mp3",
+        "audio/wav", "audio/x-wav", "audio/aac", "audio/flac",
+        "video/mp4", "video/mpeg", "video/mov", "video/quicktime", "video/webm"
     }
     mime_type = (file.content_type or "application/octet-stream").lower().split(";")[0].strip()
     if mime_type not in allowed_types:
         raise HTTPException(
             status_code=415,
-            detail="Format non pris en charge. Utilisez une image, un PDF, un fichier TXT/CSV ou un enregistrement audio."
+            detail="Format non pris en charge. Formats acceptés : images, PDF, TXT, CSV, audio et vidéos MP4/WEBM/MOV."
         )
     contenu = await file.read(15 * 1024 * 1024 + 1)
     if not contenu:
