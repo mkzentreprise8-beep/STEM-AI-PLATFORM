@@ -1,34 +1,129 @@
-
 # ==========================================================
 # STEM AI - CENTRAL BRAIN
-# VERSION 2.4.1
-# Compatible avec STEM_DATABASE V2.4.0
-# Compatible avec STEM_API V1.5.0
-# SQLite local / PostgreSQL Render
+# VERSION 2.4.2
+# Compatible STEM DATABASE 2.5.0
+# Compatible STEM API 1.5.0
+# PYDROID 3 / RENDER
 # ==========================================================
 
 import os
+import sys
 import json
 import time
 import logging
 import secrets
 import re
 
+from pathlib import Path
 from getpass import getpass
 from datetime import datetime, date
 from urllib.request import Request, urlopen
 
 from google import genai
-from stem_database import StemDatabase
+
+
+# ==========================================================
+# IMPORTATION ROBUSTE DE STEM DATABASE
+# ==========================================================
+
+def trouver_dossier_backend():
+
+    candidats = []
+
+    # Emplacement réel de stem_brain.py
+    try:
+        fichier = Path(__file__).resolve()
+
+        if fichier.name != "<string>":
+            candidats.append(fichier.parent)
+
+    except (NameError, OSError):
+        pass
+
+    # Emplacement fourni par Pydroid 3
+    try:
+        script = Path(sys.argv[0]).resolve()
+        candidats.append(script.parent)
+    except (IndexError, OSError):
+        pass
+
+    # Dossier courant
+    courant = Path.cwd()
+    candidats.append(courant)
+
+    # Sous-dossier backend du projet
+    candidats.append(courant / "backend")
+
+    # Parent du dossier courant
+    candidats.append(courant.parent)
+    candidats.append(courant.parent / "backend")
+
+    # Recherche des emplacements possibles
+    dossiers_valides = []
+    deja_vus = set()
+
+    for dossier in candidats:
+
+        try:
+            dossier = dossier.resolve()
+
+            if dossier in deja_vus:
+                continue
+
+            deja_vus.add(dossier)
+
+            if (dossier / "stem_database.py").is_file():
+                dossiers_valides.append(dossier)
+
+        except (OSError, RuntimeError):
+            continue
+
+    if dossiers_valides:
+        return dossiers_valides[0]
+
+    return None
+
+
+DOSSIER_BACKEND = trouver_dossier_backend()
+
+if DOSSIER_BACKEND is None:
+
+    raise ImportError(
+        "STEM DATABASE introuvable.\n"
+        "Vérifie que stem_database.py existe dans backend/ "
+        "ou dans le même dossier que stem_brain.py.\n"
+        "Dossier courant : " + str(Path.cwd()) + "\n"
+        "Script : " + str(sys.argv[0])
+    )
+
+
+if str(DOSSIER_BACKEND) not in sys.path:
+    sys.path.insert(0, str(DOSSIER_BACKEND))
+
+
+# Importation compatible Render et Pydroid 3
+try:
+
+    from .stem_database import StemDatabase
+
+except (ImportError, ValueError):
+
+    from stem_database import StemDatabase
 
 
 # ==========================================================
 # 1. CONFIGURATION
 # ==========================================================
 
-VERSION = "2.4.1"
+VERSION = "2.4.2"
 
-MODEL = os.getenv("STEM_GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+DATABASE_VERSION = "2.5.0"
+API_VERSION = "1.5.0"
+
+MODEL = os.getenv(
+    "STEM_GEMINI_MODEL",
+    "gemini-3.5-flash-lite"
+).strip() or "gemini-3.5-flash-lite"
 
 DATABASE = "stem_users.db"
 
@@ -36,10 +131,6 @@ ADMIN_WHATSAPP_ID = os.getenv(
     "ADMIN_WHATSAPP_ID",
     "0981588571"
 )
-
-# Mémoire automatique activée par défaut.
-# Pour la désactiver sur Render :
-# STEM_AUTO_MEMORY=false
 
 AUTO_MEMORY_ENABLED = (
     os.getenv("STEM_AUTO_MEMORY", "true").lower()
@@ -51,7 +142,7 @@ MAX_AUTO_MEMORIES = 5
 PERSONALITY = """
 Tu es STEM AI, un assistant personnel intelligent.
 
-Ton créateur est Abel Mukanz.
+Ton créateur est mkz entreprise.
 
 Ta mission :
 - Répondre clairement et intelligemment.
