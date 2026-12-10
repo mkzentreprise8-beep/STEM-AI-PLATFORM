@@ -22,7 +22,7 @@
     >
 </head>
 
-<body>
+<body data-account-id="{{ user.id if user and user.id else (user.email if user and user.email else 'guest') }}" data-account-name="{{ user.display_name if user and user.display_name else (user.name if user and user.name else 'Participant')|e }}">
 
 <div class="app-container">
 
@@ -57,6 +57,10 @@
         </button>
 
         <div class="sidebar-section">
+
+            <button type="button" class="sidebar-link" id="academyBtn">
+                <span>✦</span><span>STEM Academy</span>
+            </button>
 
             <button
                 type="button"
@@ -339,6 +343,7 @@
 
 </div>
 
+<div id="academyRoot" aria-live="polite"></div>
 
 <!-- OVERLAY SIDEBAR -->
 
@@ -347,12 +352,6 @@
     id="sidebarOverlay"
 ></div>
 
-
-<!-- Identifiant du compte authentifié : utilisé uniquement pour
-     isoler le stockage local entre les comptes. -->
-<script>
-    window.STEM_ACCOUNT_ID = {{ user_id | tojson }};
-</script>
 
 <!-- JAVASCRIPT PRINCIPAL -->
 
