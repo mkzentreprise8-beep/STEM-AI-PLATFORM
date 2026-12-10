@@ -52,7 +52,7 @@ Responsabilités :
 - Gestion des mémoires.
 - Coordination avec la base de données.
 
-Version de référence : `2.4.2`
+Version de référence : `2.5.1`
 
 ### STEM DATABASE
 Système de stockage des données.
@@ -81,7 +81,7 @@ Responsabilités :
 - Historique.
 - Administration.
 
-Version de référence : `1.5.0`
+Version de référence : `1.7.0`
 
 ### Web Platform
 Interface destinée aux utilisateurs.
@@ -93,7 +93,7 @@ Technologies :
 - FastAPI
 - Jinja2
 
-Version de référence de `app.py` : `0.7.1`
+Version de référence de `app.py` : `0.10.1`
 
 ---
 
@@ -113,7 +113,9 @@ Fonctionnalités prévues ou développées :
 - Gestion des paiements.
 - Interface d'administration côté API.
 - Reconnaissance vocale côté navigateur.
-- Envoi de fichiers : intégration Web encore à réaliser.
+- Analyse multimodale des images, photos, captures d’écran, PDF, TXT, CSV, messages audio et vidéos compatibles.
+- Reconnaissance descriptive des objets et scènes, extraction de texte visible (OCR), transcription audio et compréhension du contenu vidéo via Gemini.
+- Limite d’envoi : 15 Mo par fichier.
 - Espace Discover : page préparée, intégration serveur en attente.
 - Intégration WhatsApp : évolution prévue.
 - Intégration d'autres plateformes : évolution prévue.
@@ -394,3 +396,14 @@ et ne doivent pas être remplacées pendant le déploiement.
 - Les conversations et résultats d'analyse restent liés au compte authentifié via le cerveau central.
 
 Formats pris en charge : JPEG, PNG, WEBP, GIF, PDF, TXT, CSV et audio WEBM/OGG/MP4/MP3/WAV. Les formats DOCX/XLSX/PPTX ne sont pas encore activés dans cette version.
+
+
+## Version 0.10.0 — voix et présentation
+
+- Mise en forme sécurisée des réponses STEM (titres, paragraphes, listes et blocs de code).
+- Lecture vocale des réponses via la synthèse vocale du navigateur.
+- Sélecteur de langue de conversation (langues et locales disponibles selon le navigateur/appareil).
+- Mode Live vocal avec reconnaissance vocale et réponses parlées, en alternance.
+- Enregistrement de messages vocaux transmis à la route d'analyse audio existante `/web/analyze`.
+
+Limites : les voix, accents et langues réellement disponibles dépendent du navigateur et du système. Le Mode Live de cette version est une conversation vocale en alternance (reconnaissance puis réponse TTS), pas un flux audio bidirectionnel temps réel de type WebRTC. La transcription des notes vocales dépend du fournisseur d'analyse audio déjà configuré côté serveur.

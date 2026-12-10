@@ -1,7 +1,7 @@
 
 # ==========================================================
 # STEM AI PLATFORM
-# VERSION 0.9.0
+# VERSION 0.10.0
 # CENTRAL BRAIN 2.5.0
 # DATABASE 2.4.0
 # API 1.6.0
@@ -54,10 +54,10 @@ from pydantic import BaseModel, Field
 
 PLATFORM_NAME = "STEM AI PLATFORM"
 
-PLATFORM_VERSION = "0.9.0"
-BRAIN_VERSION = "2.5.0"
+PLATFORM_VERSION = "0.10.1"
+BRAIN_VERSION = "2.5.1"
 DATABASE_VERSION = "2.4.0"
-API_VERSION = "1.6.0"
+API_VERSION = "1.7.0"
 
 CREATOR_NAME = "MKZ ENTREPRISE"
 
@@ -200,6 +200,7 @@ class ChatRequest(BaseModel):
     )
 
     conversation_id: Optional[str] = None
+    language: str = Field(default="fr-FR", max_length=20)
 
 
 # ==========================================================
@@ -923,6 +924,14 @@ async def web_chat(
 ):
 
     message = data.message.strip()
+    language_names = {
+        "fr-FR": "français", "en-US": "anglais", "es-ES": "espagnol",
+        "sw-KE": "swahili", "ln-CD": "lingala", "pt-PT": "portugais",
+        "de-DE": "allemand", "it-IT": "italien", "ar-SA": "arabe",
+        "zh-CN": "chinois mandarin"
+    }
+    language_name = language_names.get(data.language, "français")
+    message = f"[Consigne de langue : réponds en {language_name}, sauf si l'utilisateur demande explicitement une autre langue.]\n\n{message}"
 
     if not message:
 
@@ -978,7 +987,8 @@ async def web_chat(
 async def web_analyze(
     request: Request,
     file: UploadFile = File(...),
-    message: str = Form("Analyse ce fichier et explique son contenu.")
+    message: str = Form("Analyse ce fichier et explique son contenu."),
+    language: str = Form("fr-FR")
 ):
     session = obtenir_session_web(request)
     if not session:
@@ -986,12 +996,18 @@ async def web_analyze(
 
     mime_type = (file.content_type or "application/octet-stream").lower().split(";")[0].strip()
     allowed_types = {
-        "image/jpeg", "image/png", "image/webp",
+        # Images : analyse visuelle, objets, scènes, texte et graphiques
+        "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif",
+        # Documents et données textuelles
         "application/pdf", "text/plain", "text/csv",
-        "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav"
+        # Audio : transcription et compréhension du contenu parlé
+        "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/mp3",
+        "audio/wav", "audio/x-wav", "audio/aac", "audio/flac",
+        # Vidéo : compréhension des scènes et événements visibles
+        "video/mp4", "video/mpeg", "video/mov", "video/quicktime", "video/webm"
     }
     if mime_type not in allowed_types:
-        raise HTTPException(status_code=415, detail="Format non pris en charge. Utilisez une image, un PDF, un fichier TXT/CSV ou un enregistrement audio.")
+        raise HTTPException(status_code=415, detail="Format non pris en charge. Formats acceptés : images, PDF, TXT, CSV, audio et vidéos MP4/WEBM/MOV.")
 
     contenu = await file.read(15 * 1024 * 1024 + 1)
     if not contenu:
@@ -999,6 +1015,8 @@ async def web_analyze(
     if len(contenu) > 15 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Le fichier dépasse la limite de 15 Mo.")
 
+    language_names = {"fr-FR":"français", "en-US":"anglais", "es-ES":"espagnol", "sw-KE":"swahili", "ln-CD":"lingala", "pt-PT":"portugais", "de-DE":"allemand", "it-IT":"italien", "ar-SA":"arabe", "zh-CN":"chinois mandarin"}
+    message = f"[Consigne de langue : réponds en {language_names.get(language, 'français')}.]\n\n{message}"
     headers = obtenir_entetes_api(session["token"])
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(180.0), follow_redirects=False) as client:
