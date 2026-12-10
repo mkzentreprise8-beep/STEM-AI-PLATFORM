@@ -1087,3 +1087,74 @@ textarea:focus-visible {
 .academy-panel{width:min(760px,100%);max-height:min(88dvh,900px);overflow:auto;background:#202020;border:1px solid #454545;border-radius:20px;padding:28px;box-shadow:0 25px 90px #0008;animation:messageIn .2s ease-out}
 .academy-header{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;margin-bottom:24px}.academy-eyebrow,.academy-step{font-size:10px;letter-spacing:2px;color:#c9a96a;font-weight:700}.academy-header h2{font-size:27px;margin:8px 0}.academy-header p,.academy-course p{color:#aaa;margin:0;font-size:13px}.academy-close{border:0;background:#333;color:#eee;border-radius:50%;width:38px;height:38px;font-size:24px;cursor:pointer}.academy-course{display:flex;gap:18px;background:#2b2b2b;border:1px solid #444;border-radius:15px;padding:20px}.academy-course-mark{width:48px;height:48px;flex:none;display:grid;place-items:center;background:#473b25;color:#e5c17d;border-radius:13px;font-size:25px}.academy-course-main{flex:1;min-width:0}.academy-tag{font-size:10px;color:#d7b875;letter-spacing:1px}.academy-course h3{font-size:18px;margin:8px 0}.academy-progress{height:5px;background:#484848;border-radius:9px;margin:17px 0 7px;overflow:hidden}.academy-progress span{display:block;height:100%;background:#c6a15c;transition:width .25s}.academy-course small{color:#aaa}.academy-lesson{padding:24px 3px 4px}.academy-lesson h3{font-size:22px;margin:12px 0}.academy-lesson>p{color:#d0d0d0;line-height:1.85;font-size:15px;max-width:680px}.academy-primary{display:inline-flex;align-items:center;gap:18px;border:0;border-radius:12px;padding:13px 18px;margin-top:18px;background:#eee;color:#171717;font-weight:700;cursor:pointer}.academy-primary:hover{background:#d8bd8a}.academy-question{border:1px solid #444;border-radius:12px;padding:15px;margin:14px 0}.academy-question legend{font-weight:700;padding:0 5px}.academy-question label{display:block;color:#ccc;padding:9px 4px;cursor:pointer}.academy-question input{accent-color:#c6a15c;margin-right:8px}.academy-success{text-align:center;padding:38px 12px}.academy-success-icon{margin:auto;width:58px;height:58px;border-radius:50%;display:grid;place-items:center;background:#244432;color:#8ce0a9;font-size:28px}.academy-success h3{font-size:24px}.academy-success p{color:#bbb;line-height:1.7}
 @media(max-width:600px){.academy-panel{padding:20px 16px;border-radius:16px}.academy-course{padding:14px}.message{padding:10px 14px}.message.user .message-content{max-width:88%}}
+
+
+/* ======================================================
+   FICHIERS, PHOTO ET ENREGISTREMENT VOCAL
+   ====================================================== */
+.visually-hidden-input {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+.composer-tool svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.composer-tool {
+    transition: background .18s ease, color .18s ease, transform .18s ease;
+}
+.composer-tool:active { transform: scale(.94); }
+.composer-tool.recording {
+    background: #6d2935;
+    color: #fff;
+    animation: stem-record-pulse 1.25s ease-in-out infinite;
+}
+@keyframes stem-record-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(220, 70, 90, .30); }
+    50% { box-shadow: 0 0 0 7px rgba(220, 70, 90, 0); }
+}
+.attachment-preview {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 8px 10px 2px;
+    padding: 8px 11px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    color: var(--muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    animation: stem-attachment-in .18s ease-out;
+}
+.attachment-preview[hidden] { display: none; }
+.attachment-remove {
+    flex: 0 0 26px;
+    width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--surface-hover);
+    color: var(--text);
+    font-size: 19px;
+    cursor: pointer;
+}
+@keyframes stem-attachment-in {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .composer-tool, .attachment-preview { animation: none !important; transition: none !important; }
+}
