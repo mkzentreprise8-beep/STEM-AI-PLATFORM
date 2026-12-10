@@ -2,7 +2,7 @@
 /* ==========================================================
    STEM AI PLATFORM
    APPLICATION JAVASCRIPT
-   VERSION 2.1.2
+   VERSION 2.1.1
    MINIMAL CHAT INTERFACE
    ========================================================== */
 
@@ -15,23 +15,14 @@
 
 const STEM_CONFIG = {
     appName: "STEM AI",
-    version: "2.1.2",
+    version: "2.2.0",
     chatEndpoint: "/web/chat",
     infoEndpoint: "/platform/info",
     maxMessageLength: 12000,
     requestTimeout: 90000,
+    storagePrefix: "stem_",
     maxConversations: 50
 };
-
-// La clé de stockage est propre au compte authentifié.
-// En l'absence d'identifiant, le stockage est désactivé :
-// aucun historique partagé ne doit être affiché par défaut.
-const STEM_ACCOUNT_ID = Number(window.STEM_ACCOUNT_ID);
-const STEM_ACCOUNT_STORAGE_PREFIX = (
-    Number.isSafeInteger(STEM_ACCOUNT_ID) && STEM_ACCOUNT_ID > 0
-        ? `stem_account_${STEM_ACCOUNT_ID}_`
-        : null
-);
 
 
 /* ==========================================================
@@ -49,6 +40,7 @@ const elements = {
     exploreBtn: document.getElementById("exploreBtn"),
     pluginsBtn: document.getElementById("pluginsBtn"),
     settingsBtn: document.getElementById("settingsBtn"),
+    academyBtn: document.getElementById("academyBtn"),
     shareBtn: document.getElementById("shareBtn"),
     attachBtn: document.getElementById("attachBtn"),
 
@@ -98,13 +90,16 @@ const state = {
    4. STOCKAGE LOCAL
    ========================================================== */
 
-function storageGet(key) {
+function accountStorageKey(key) {
+    const account = document.body?.dataset.accountId || "guest";
+    return `${STEM_CONFIG.storagePrefix}account_${account}_${key}`;
+}
 
-    if (!STEM_ACCOUNT_STORAGE_PREFIX) return null;
+function storageGet(key) {
 
     try {
         return localStorage.getItem(
-            STEM_ACCOUNT_STORAGE_PREFIX + key
+            accountStorageKey(key)
         );
 
     } catch (error) {
@@ -116,11 +111,9 @@ function storageGet(key) {
 
 function storageSet(key, value) {
 
-    if (!STEM_ACCOUNT_STORAGE_PREFIX) return false;
-
     try {
         localStorage.setItem(
-            STEM_ACCOUNT_STORAGE_PREFIX + key,
+            accountStorageKey(key),
             value
         );
 
@@ -199,12 +192,6 @@ function initializeApp() {
 
     checkConnection();
 
-    if (!STEM_ACCOUNT_STORAGE_PREFIX) {
-        console.error(
-            "STEM AI : identifiant de compte absent ; stockage local désactivé."
-        );
-    }
-
     console.log(
         `${STEM_CONFIG.appName} ${STEM_CONFIG.version} initialisé.`
     );
@@ -269,6 +256,8 @@ function initializeNavigation() {
             );
         }
     );
+
+    elements.academyBtn?.addEventListener("click", openAcademy);
 
     elements.settingsBtn?.addEventListener(
         "click",
@@ -828,41 +817,22 @@ async function sendMessage() {
 function addMessage(role, content) {
 
     const container = elements.messagesContainer;
-
     if (!container) return;
 
-    const message = document.createElement("div");
-
+    const message = document.createElement("article");
     message.className = `message ${role}`;
 
-    const avatar = document.createElement("div");
-
-    avatar.className = "message-avatar";
-    avatar.textContent =
-        role === "assistant" ? "S" : "U";
-
     const contentBox = document.createElement("div");
-
     contentBox.className = "message-content";
 
-    const roleLabel = document.createElement("div");
-
-    roleLabel.className = "message-role";
-    roleLabel.textContent =
-        role === "assistant" ? "STEM AI" : "Vous";
-
     const text = document.createElement("div");
-
     text.className = "message-text";
     text.textContent = content;
     text.style.whiteSpace = "pre-wrap";
 
-    contentBox.append(roleLabel, text);
-
-    message.append(avatar, contentBox);
-
+    contentBox.appendChild(text);
+    message.appendChild(contentBox);
     container.appendChild(message);
-
     scrollChatToBottom();
 }
 
@@ -908,11 +878,6 @@ function setLoading(loading) {
             indicator.id = "stemTypingIndicator";
             indicator.className = "message assistant";
 
-            const avatar = document.createElement("div");
-
-            avatar.className = "message-avatar";
-            avatar.textContent = "S";
-
             const dots = document.createElement("div");
 
             dots.className = "typing-indicator";
@@ -923,7 +888,7 @@ function setLoading(loading) {
                 dots.appendChild(dot);
             }
 
-            indicator.append(avatar, dots);
+            indicator.append(dots);
 
             elements.messagesContainer.appendChild(
                 indicator
@@ -938,6 +903,61 @@ function setLoading(loading) {
     }
 }
 
+
+/* ==========================================================
+   STEM ACADEMY — FORMATION ET ATTESTATION
+   ========================================================== */
+
+const ACADEMY_COURSE = {
+    id: "ia-fondamentaux-01",
+    title: "Les fondamentaux de l'intelligence artificielle",
+    duration: "45 minutes",
+    lessons: [
+        {title:"Comprendre l'IA", body:"L'intelligence artificielle regroupe des méthodes informatiques capables d'effectuer des tâches qui demandent habituellement des capacités humaines : reconnaître des formes, comprendre du langage, classer des informations ou produire du contenu. Une IA n'est pas consciente : elle calcule des résultats à partir de données et de modèles."},
+        {title:"Comprendre l'IA générative", body:"Une IA générative produit du texte, des images, du code ou d'autres contenus à partir d'une consigne. Elle prédit des éléments plausibles selon son entraînement. Une réponse fluide n'est pas automatiquement vraie : il faut vérifier les faits importants."},
+        {title:"Bien utiliser l'IA", body:"Donnez un objectif clair, un contexte utile, des contraintes et le format attendu. Évitez de partager des mots de passe ou des données confidentielles. Vérifiez les sources, les calculs et les décisions sensibles. L'humain reste responsable de l'utilisation du résultat."}
+    ],
+    questions: [
+        {q:"Une IA générative sert principalement à…", a:["Produire du contenu à partir d'une consigne","Garantir que chaque information est vraie","Remplacer toute décision humaine"], correct:0},
+        {q:"Une réponse fluide d'une IA est…", a:["Toujours exacte","À vérifier lorsque l'enjeu est important","Une preuve de conscience"], correct:1},
+        {q:"Une bonne consigne doit idéalement contenir…", a:["Seulement un mot","Un objectif, du contexte et le format attendu","Un mot de passe"], correct:1}
+    ]
+};
+
+function academyProgressKey(){ return `academy_${ACADEMY_COURSE.id}`; }
+function academyGetProgress(){ try{return JSON.parse(localStorage.getItem(accountStorageKey(academyProgressKey()))||"{}");}catch(_){return {};}}
+function academySaveProgress(value){ try{localStorage.setItem(accountStorageKey(academyProgressKey()),JSON.stringify(value));}catch(e){showNotification("Impossible d'enregistrer la progression sur cet appareil.","error");}}
+
+function openAcademy(){
+    closeSidebar();
+    const root=document.getElementById("academyRoot"); if(!root)return;
+    const progress=academyGetProgress();
+    root.innerHTML=`<div class="academy-backdrop" id="academyBackdrop"><section class="academy-panel" role="dialog" aria-modal="true" aria-labelledby="academyTitle"><header class="academy-header"><div><span class="academy-eyebrow">APPRENTISSAGE • STEM AI</span><h2 id="academyTitle">STEM Academy</h2><p>Apprenez, pratiquez et validez vos compétences.</p></div><button class="academy-close" id="academyClose" aria-label="Fermer">×</button></header><div class="academy-course"><div class="academy-course-mark">✦</div><div class="academy-course-main"><span class="academy-tag">FORMATION • DÉBUTANT</span><h3>${ACADEMY_COURSE.title}</h3><p>3 leçons · ${ACADEMY_COURSE.duration} · Évaluation finale</p><div class="academy-progress"><span style="width:${progress.completed?100:(progress.lesson||0)/3*100}%"></span></div><small>${progress.completed?"Formation validée":"Progression : "+(progress.lesson||0)+"/3 leçons"}</small></div></div><div id="academyContent"></div></section></div>`;
+    document.getElementById("academyClose").onclick=closeAcademy;
+    document.getElementById("academyBackdrop").addEventListener("click",e=>{if(e.target.id==="academyBackdrop")closeAcademy();});
+    renderAcademyContent();
+}
+function closeAcademy(){document.getElementById("academyRoot")?.replaceChildren();}
+function renderAcademyContent(){
+    const host=document.getElementById("academyContent"); if(!host)return;
+    const p=academyGetProgress();
+    if((p.lesson||0)>=3 && !p.completed){startAcademyQuiz();return;}
+    if(p.completed){host.innerHTML=`<div class="academy-success"><div class="academy-success-icon">✓</div><h3>Formation validée</h3><p>Résultat : ${p.score}/${ACADEMY_COURSE.questions.length} bonnes réponses. Votre attestation est prête.</p><button class="academy-primary" id="certificateBtn">Voir mon certificat</button></div>`;document.getElementById("certificateBtn").onclick=printAcademyCertificate;return;}
+    const n=Math.min(p.lesson||0,2); const lesson=ACADEMY_COURSE.lessons[n];
+    if(n<3){host.innerHTML=`<div class="academy-lesson"><div class="academy-step">LEÇON ${n+1} / 3</div><h3>${lesson.title}</h3><p>${lesson.body}</p><button class="academy-primary" id="nextLesson">${n===2?"Passer à l'évaluation":"Leçon suivante"}<span>→</span></button></div>`;document.getElementById("nextLesson").onclick=()=>{if(n===2){academySaveProgress({lesson:3});startAcademyQuiz();}else{academySaveProgress({lesson:n+1});renderAcademyContent();}};return;}
+}
+function startAcademyQuiz(){
+    const host=document.getElementById("academyContent");if(!host)return;
+    host.innerHTML=`<div class="academy-lesson"><div class="academy-step">ÉVALUATION FINALE</div><h3>Vérifiez vos acquis</h3><form id="academyQuiz">${ACADEMY_COURSE.questions.map((q,i)=>`<fieldset class="academy-question"><legend>${i+1}. ${q.q}</legend>${q.a.map((a,j)=>`<label><input type="radio" name="q${i}" value="${j}" required> ${a}</label>`).join("")}</fieldset>`).join("")}<button class="academy-primary" type="submit">Valider mes réponses</button></form></div>`;
+    document.getElementById("academyQuiz").onsubmit=e=>{e.preventDefault();let score=0;ACADEMY_COURSE.questions.forEach((q,i)=>{if(Number(new FormData(e.target).get(`q${i}`))===q.correct)score++;});if(score===ACADEMY_COURSE.questions.length){const name=document.body.dataset.accountName||"Participant";const serial="MKZ-IA-"+new Date().getFullYear()+"-"+Math.random().toString(36).slice(2,8).toUpperCase();academySaveProgress({lesson:3,completed:true,score,serial,name,date:new Date().toISOString()});renderAcademyContent();}else{showNotification(`Résultat : ${score}/${ACADEMY_COURSE.questions.length}. Relisez les leçons et recommencez.`,"error");}};
+}
+function printAcademyCertificate(){
+    const p=academyGetProgress();if(!p.completed)return;
+    const w=window.open("","_blank");if(!w){showNotification("Autorisez les fenêtres pop-up pour imprimer le certificat.","error");return;}
+    const date=new Date(p.date).toLocaleDateString("fr-FR");
+    w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Certificat STEM Academy</title><style>*{box-sizing:border-box}body{margin:0;background:#f2f3f5;font-family:Georgia,serif;color:#172033}.sheet{width: min(1100px,94vw);min-height:760px;margin:35px auto;background:white;border:14px double #b28b45;padding:65px;text-align:center;position:relative}.brand{font:700 15px Arial;letter-spacing:5px;color:#8b6a2e}.eyebrow{margin-top:65px;letter-spacing:7px;color:#8b6a2e;font:13px Arial}.title{font-size:48px;margin:18px 0}.name{font-size:38px;font-style:italic;border-bottom:1px solid #b28b45;padding:15px}.course{font-size:22px;line-height:1.5;margin:30px auto;max-width:760px}.seal{margin:35px auto;border:2px solid #b28b45;border-radius:50%;width:112px;height:112px;display:grid;place-items:center;color:#8b6a2e;font: bold 13px Arial}.meta{font:12px Arial;color:#596273;margin-top:35px}.issuer{font:bold 16px Arial;letter-spacing:2px;margin-top:30px}@media print{body{background:white}.sheet{margin:0;width:100%;min-height:100vh;box-shadow:none}}</style></head><body><main class="sheet"><div class="brand">STEM ACADEMY</div><div class="eyebrow">CERTIFICAT DE RÉUSSITE</div><h1 class="title">Attestation de formation</h1><p>Ce certificat est décerné à</p><div class="name">${escapeCertificate(p.name)}</div><p class="course">Pour avoir suivi et réussi la formation<br><strong>${escapeCertificate(ACADEMY_COURSE.title)}</strong><br>avec un résultat de ${p.score}/3.</p><div class="seal">FORMATION<br>VALIDÉE</div><div class="issuer">MKZ ENTREPRISE</div><div class="meta">Délivré le ${date} · Référence ${p.serial}<br>Attestation locale STEM Academy — vérification serveur non activée.</div></main><script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close();
+}
+function escapeCertificate(value){return String(value||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 
 /* ==========================================================
    15. RECONNAISSANCE VOCALE
