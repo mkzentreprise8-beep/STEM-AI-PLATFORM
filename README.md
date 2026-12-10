@@ -363,3 +363,14 @@ L'objectif est de construire une plateforme IA indépendante, évolutive et acce
 **STEM AI PLATFORM**
 
 Développé par **MKZ ENTREPRISE**.
+
+
+## Correctif 0.7.2 — isolation des historiques
+
+- Le stockage local du navigateur est désormais séparé par identifiant numérique du compte authentifié (`stem_account_<id>_...`).
+- L'ancien stockage global `stem_conversations` n'est ni lu, ni déplacé, ni supprimé : son propriétaire ne peut pas être déterminé de manière fiable.
+- Les historiques serveur restent protégés par le JWT et le `user_id` vérifié dans STEM API / STEM Brain / STEM Database.
+- La migration SQLite ajoute maintenant `messages.user_id` avant de créer l'index qui en dépend. La migration PostgreSQL ajoute également cette colonne si elle manque.
+- Les messages historiques ne sont rattachés qu'en cas de correspondance exacte entre `conversations.external_id` et `users.whatsapp_id`. Les lignes ambiguës restent inchangées.
+
+**Important :** conserver les fichiers `stem_users.db`, `backend/stem_users.db` et leurs fichiers SQLite associés lors du remplacement des sources. Cette livraison ne contient aucune base de données utilisateur.

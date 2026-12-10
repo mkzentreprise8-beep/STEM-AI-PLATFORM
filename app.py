@@ -2,9 +2,9 @@
 # ==========================================================
 # STEM AI PLATFORM
 # VERSION 0.7.1
-# CENTRAL BRAIN 2.4.2
-# DATABASE 2.4.0
-# API 1.5.0
+# CENTRAL BRAIN 2.4.3
+# DATABASE 2.4.2
+# API 1.5.1
 #
 # AUTHENTIFICATION WEB
 # LOGIN / REGISTER / LOGOUT
@@ -52,10 +52,10 @@ from pydantic import BaseModel, Field
 
 PLATFORM_NAME = "STEM AI PLATFORM"
 
-PLATFORM_VERSION = "0.7.1"
-BRAIN_VERSION = "2.4.2"
-DATABASE_VERSION = "2.4.0"
-API_VERSION = "1.5.0"
+PLATFORM_VERSION = "0.7.2"
+BRAIN_VERSION = "2.4.3"
+DATABASE_VERSION = "2.4.2"
+API_VERSION = "1.5.1"
 
 CREATOR_NAME = "MKZ ENTREPRISE"
 
@@ -871,6 +871,7 @@ async def platform(request: Request):
         "index.html",
         {
             "user": user,
+            "user_id": user.get("id"),
             "user_name": (
                 user.get("name")
                 or user.get("display_name")
