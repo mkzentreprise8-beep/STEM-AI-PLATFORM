@@ -1,8 +1,8 @@
 
 # ==========================================================
 # STEM AI - CENTRAL API
-# VERSION 1.5.1
-# CONNECTEE A STEM BRAIN 2.4.3
+# VERSION 1.6.0
+# CONNECTEE A STEM BRAIN 2.5.0
 # COMPATIBLE STEM DATABASE 2.4.0+
 # FASTAPI / PYDROID 3 / RENDER
 # ==========================================================
@@ -29,7 +29,10 @@ from fastapi import (
     Header,
     Body,
     Query,
-    Depends
+    Depends,
+    UploadFile,
+    File,
+    Form
 )
 
 from pydantic import BaseModel, Field
@@ -49,7 +52,7 @@ except ImportError:
 # CONFIGURATION
 # ==========================================================
 
-API_VERSION = "1.5.1"
+API_VERSION = "1.6.0"
 
 BRAIN_VERSION = getattr(
     brain,
@@ -1156,6 +1159,48 @@ def app_chat(
             status_code=500,
             detail="Erreur interne de STEM AI."
         )
+
+
+@app.post("/app/analyze")
+async def app_analyze(
+    file: UploadFile = File(...),
+    message: str = Form("Analyse ce fichier et explique son contenu."),
+    user: dict = Depends(_require_app_user)
+):
+    """Analyse un fichier pour le compte authentifié, sans exposer d'identifiant client."""
+    allowed_types = {
+        "image/jpeg", "image/png", "image/webp",
+        "application/pdf", "text/plain", "text/csv",
+        "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav"
+    }
+    mime_type = (file.content_type or "application/octet-stream").lower().split(";")[0].strip()
+    if mime_type not in allowed_types:
+        raise HTTPException(
+            status_code=415,
+            detail="Format non pris en charge. Utilisez une image, un PDF, un fichier TXT/CSV ou un enregistrement audio."
+        )
+    contenu = await file.read(15 * 1024 * 1024 + 1)
+    if not contenu:
+        raise HTTPException(status_code=422, detail="Le fichier est vide.")
+    if len(contenu) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Le fichier dépasse la limite de 15 Mo.")
+    try:
+        answer = brain.analyser_media(
+            contenu,
+            mime_type,
+            file.filename or "fichier",
+            message,
+            user["whatsapp_id"],
+            user.get("display_name") or "Utilisateur"
+        )
+        return {"service": "STEM AI", "response": str(answer), "user": _public_user(user)}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Erreur /app/analyze.")
+        raise HTTPException(status_code=500, detail="Erreur interne pendant l'analyse du fichier.")
+    finally:
+        await file.close()
 
 
 @app.get("/app/profile")
