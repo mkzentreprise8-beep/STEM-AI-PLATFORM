@@ -1,7 +1,7 @@
 
 # ==========================================================
 # STEM AI - DATABASE
-# VERSION 2.4.2
+# VERSION 2.4.1
 # SQLite LOCAL + PostgreSQL RENDER
 # Compatible STEM BRAIN 2.4.x
 # Compatible STEM API 1.5.x
@@ -24,9 +24,6 @@ from datetime import datetime, timedelta, date
 # ==========================================================
 # 1. CONFIGURATION
 # ==========================================================
-
-VERSION = "2.4.2"
-DATABASE_VERSION = VERSION
 
 DATABASE = "stem_users.db"
 
@@ -376,9 +373,42 @@ class StemDatabase:
                 self._execute(sql)
 
             # --------------------------------------------------
+            # INDEX
+            # --------------------------------------------------
+
+            indexes = [
+
+                """
+                CREATE INDEX IF NOT EXISTS idx_messages_conversation
+                ON messages(conversation_id, id)
+                """,
+
+                """
+                CREATE INDEX IF NOT EXISTS idx_messages_owner
+                ON messages(conversation_id, user_id, id)
+                """,
+
+                """
+                CREATE INDEX IF NOT EXISTS idx_memories_user
+                ON memories(user_id)
+                """,
+
+                """
+                CREATE INDEX IF NOT EXISTS idx_payments_status
+                ON payments(status)
+                """,
+
+                """
+                CREATE INDEX IF NOT EXISTS idx_usage_date
+                ON usage(usage_date)
+                """
+            ]
+
+            for sql in indexes:
+                self._execute(sql)
+
+            # --------------------------------------------------
             # MIGRATIONS POSTGRESQL
-            # Les migrations sont exécutées AVANT les index afin
-            # de prendre en charge les anciennes tables messages.
             # --------------------------------------------------
 
             if self.is_postgres:
@@ -411,12 +441,6 @@ class StemDatabase:
                     ADD COLUMN IF NOT EXISTS password_hash TEXT
                 """)
 
-                self._execute("""
-                    ALTER TABLE messages
-                    ADD COLUMN IF NOT EXISTS user_id BIGINT
-                    REFERENCES users(id) ON DELETE CASCADE
-                """)
-
             # --------------------------------------------------
             # MIGRATIONS SQLITE
             # --------------------------------------------------
@@ -436,12 +460,6 @@ class StemDatabase:
                     "users": {
                         "email": "TEXT",
                         "password_hash": "TEXT"
-                    },
-                    "messages": {
-                        "user_id": (
-                            "INTEGER REFERENCES users(id) "
-                            "ON DELETE CASCADE"
-                        )
                     }
                 }
 
@@ -462,36 +480,6 @@ class StemDatabase:
                                 f"ALTER TABLE {table} "
                                 f"ADD COLUMN {column} {definition}"
                             )
-
-            # --------------------------------------------------
-            # INDEX : créés après les migrations de colonnes.
-            # --------------------------------------------------
-
-            indexes = [
-                """
-                CREATE INDEX IF NOT EXISTS idx_messages_conversation
-                ON messages(conversation_id, id)
-                """,
-                """
-                CREATE INDEX IF NOT EXISTS idx_messages_owner
-                ON messages(conversation_id, user_id, id)
-                """,
-                """
-                CREATE INDEX IF NOT EXISTS idx_memories_user
-                ON memories(user_id)
-                """,
-                """
-                CREATE INDEX IF NOT EXISTS idx_payments_status
-                ON payments(status)
-                """,
-                """
-                CREATE INDEX IF NOT EXISTS idx_usage_date
-                ON usage(usage_date)
-                """
-            ]
-
-            for sql in indexes:
-                self._execute(sql)
 
             # --------------------------------------------------
             # INDEX AUTHENTIFICATION

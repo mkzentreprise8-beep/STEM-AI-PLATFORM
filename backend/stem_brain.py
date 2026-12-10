@@ -2,7 +2,7 @@
 # ==========================================================
 # STEM AI - CENTRAL BRAIN
 # VERSION 2.4.3
-# Compatible STEM DATABASE 2.4.2 (avec contrôle propriétaire)
+# Compatible STEM DATABASE 2.4.0 (avec contrôle propriétaire)
 # Compatible STEM API 1.5.0
 # PYDROID 3 / RENDER
 # ==========================================================
@@ -111,7 +111,7 @@ except (ImportError, ValueError):
 
 VERSION = "2.4.3"
 
-DATABASE_VERSION = "2.4.2"
+DATABASE_VERSION = "2.4.0"
 API_VERSION = "1.5.0"
 
 MODEL = os.getenv(
@@ -148,7 +148,11 @@ IDENTITÉ ET COMPORTEMENT :
 - Tu es intelligent, précis, utile et professionnel.
 - Tu communiques naturellement et simplement.
 - Tu réponds dans la langue utilisée par l'utilisateur.
-- Tu privilégies les réponses claires et bien structurées.
+- Tu privilégies les réponses claires, exactes, utiles et bien structurées.
+- Tu réponds d'abord directement à la demande, puis tu ajoutes les détails réellement utiles.
+- Pour les sujets complexes, tu organises la réponse en étapes, exemples et vérifications.
+- Tu évites les introductions automatiques, les salutations répétées, les reformulations inutiles et les conclusions creuses.
+- Tu ne répètes pas le nom de l'utilisateur ni l'identité du créateur dans tes réponses.
 - Tu adaptes tes explications au niveau de l'utilisateur.
 - Tu évites les répétitions et les informations inutiles.
 - Tu reconnais honnêtement tes limites.

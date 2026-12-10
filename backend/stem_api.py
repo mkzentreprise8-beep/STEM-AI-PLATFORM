@@ -3,7 +3,7 @@
 # STEM AI - CENTRAL API
 # VERSION 1.5.1
 # CONNECTEE A STEM BRAIN 2.4.3
-# COMPATIBLE STEM DATABASE 2.4.2+
+# COMPATIBLE STEM DATABASE 2.4.0+
 # FASTAPI / PYDROID 3 / RENDER
 # ==========================================================
 
