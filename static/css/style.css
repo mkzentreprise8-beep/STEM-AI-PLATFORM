@@ -1158,3 +1158,29 @@ textarea:focus-visible {
 @media (prefers-reduced-motion: reduce) {
     .composer-tool, .attachment-preview { animation: none !important; transition: none !important; }
 }
+
+
+/* ======================================================
+   0.10.0 — FORMATAGE, VOIX ET MODE LIVE
+   ====================================================== */
+.language-control{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px;padding:0 5px}
+.language-control select{max-width:112px;background:#303030;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:7px 6px;font-size:11px;outline:none}
+.speak-toggle.active,.live-mode-button.active{background:#294b3a!important;border-color:#3f8b62!important;color:#d9ffe8!important}
+.live-mode-button{border:1px solid var(--border);border-radius:9px;background:#292929;color:var(--text);padding:8px 11px;font-size:12px;cursor:pointer;white-space:nowrap;transition:background .2s,border-color .2s}
+.live-status{display:flex;align-items:center;justify-content:center;gap:10px;padding:9px 12px;margin:0 auto 8px;width:min(100%,760px);border:1px solid #3c654e;border-radius:12px;background:#1e3026;color:#d9ffe5;font-size:12px}
+.live-status[hidden]{display:none}
+.live-pulse{width:8px;height:8px;border-radius:50%;background:#63d88d;box-shadow:0 0 0 0 #63d88d80;animation:stem-live-pulse 1.5s infinite}
+.live-status button{margin-left:auto;border:0;background:transparent;color:#d9ffe5;text-decoration:underline;cursor:pointer;font-size:12px}
+@keyframes stem-live-pulse{70%{box-shadow:0 0 0 8px #63d88d00}100%{box-shadow:0 0 0 0 #63d88d00}}
+.message-text p{margin:0 0 13px;line-height:1.8}
+.message-text p:last-child{margin-bottom:0}
+.message-text h2,.message-text h3,.message-text h4{margin:20px 0 9px;line-height:1.35;font-weight:700}
+.message-text h2{font-size:1.25rem}.message-text h3{font-size:1.12rem}.message-text h4{font-size:1rem}
+.message-text ul{padding-left:24px;margin:8px 0 15px}.message-text li{padding:3px 0;line-height:1.7}
+.message-text strong{font-weight:700;color:#fff}.message-text em{font-style:italic}
+.message-text code{background:#30343a;border:1px solid #41464d;border-radius:5px;padding:2px 5px;font-family:ui-monospace,monospace;font-size:.9em}
+.message-code{white-space:pre;overflow:auto;background:#111315;border:1px solid #393d42;border-radius:10px;padding:14px;margin:12px 0;color:#e8e8e8;font-size:13px;line-height:1.6}
+.message-code code{background:transparent;border:0;padding:0}
+@media(max-width:650px){.language-control{gap:3px}.language-control span{display:none}.language-control select{max-width:95px}.live-mode-button{padding:8px 8px;font-size:11px}.composer-tools{gap:5px}}
+
+.message-text ol{padding-left:24px;margin:8px 0 15px}.message-text ol li{padding:3px 0;line-height:1.7}.message-table-wrap{max-width:100%;overflow-x:auto;margin:12px 0 16px;border:1px solid var(--border);border-radius:9px}.message-table{border-collapse:collapse;width:100%;font-size:13px;min-width:300px}.message-table th,.message-table td{padding:9px 11px;text-align:left;border-bottom:1px solid var(--border)}.message-table th{background:#303030;font-weight:700}.message-table tr:last-child td{border-bottom:0}
