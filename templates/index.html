@@ -348,6 +348,12 @@
 ></div>
 
 
+<!-- Identifiant du compte authentifié : utilisé uniquement pour
+     isoler le stockage local entre les comptes. -->
+<script>
+    window.STEM_ACCOUNT_ID = {{ user_id | tojson }};
+</script>
+
 <!-- JAVASCRIPT PRINCIPAL -->
 
 <script
