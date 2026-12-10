@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#080d18">
+  <title>STEM AI — Votre intelligence, augmentée</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark">✦</span><span>STEM <b>AI</b></span></a>
+    <a class="login-link" href="#access">Connexion</a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="eyebrow"><span class="pulse"></span> INTELLIGENCE ARTIFICIELLE nouvelle génération</div>
+      <div class="orb"><span>✦</span></div>
+      <h1>Votre intelligence.<br><span>Sans limites.</span></h1>
+      <p class="intro">Découvrez STEM AI, votre assistant intelligent pour réfléchir, créer, apprendre et avancer.</p>
+      <div class="actions">
+        <a class="primary-btn" href="#access">Commencer gratuitement <span>→</span></a>
+        <a class="secondary-btn" href="#features">Découvrir</a>
+      </div>
+      <div class="trust-line"><span>●</span> Une plateforme. Plusieurs possibilités.</div>
+    </section>
+
+    <section class="features" id="features">
+      <div class="section-heading"><span>POUR ALLER PLUS LOIN</span><h2>Une IA qui vous accompagne.</h2></div>
+      <div class="feature-grid">
+        <article class="feature-card"><div class="feature-icon">✧</div><h3>Réflexion</h3><p>Explorez vos idées et obtenez de l'aide pour résoudre vos problèmes.</p></article>
+        <article class="feature-card"><div class="feature-icon">⌘</div><h3>Créativité</h3><p>Donnez vie à vos projets, textes et nouvelles idées.</p></article>
+        <article class="feature-card"><div class="feature-icon">◈</div><h3>Apprentissage</h3><p>Apprenez progressivement et développez vos compétences.</p></article>
+      </div>
+    </section>
+
+    <section class="access" id="access">
+      <span class="section-kicker">BIENTÔT DISPONIBLE</span>
+      <h2>Votre espace STEM AI arrive.</h2>
+      <p>L'inscription, les conversations et votre tableau de bord seront activés dans les prochaines étapes du développement.</p>
+      <button class="primary-btn" id="statusBtn" type="button">Vérifier la plateforme</button>
+      <p class="status" id="statusText" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <footer><a class="brand footer-brand" href="/"><span class="brand-mark">✦</span><span>STEM <b>AI</b></span></a><span>© 2026 STEM AI · Créé par Abel Mukanz</span></footer>
+  <script src="{{ url_for('static', path='js/app.js') }}"></script>
+</body>
+</html>
