@@ -15,7 +15,7 @@
 
 const STEM_CONFIG = {
     appName: "STEM AI",
-    version: "2.3.0",
+    version: "2.4.0",
     chatEndpoint: "/web/chat",
     infoEndpoint: "/platform/info",
     maxMessageLength: 12000,
@@ -62,6 +62,12 @@ const elements = {
 
     sendBtn: document.getElementById("sendButton"),
     voiceBtn: document.getElementById("voiceBtn"),
+    languageSelect: document.getElementById("conversationLanguage"),
+    speakToggle: document.getElementById("speakToggle"),
+    liveModeBtn: document.getElementById("liveModeBtn"),
+    liveStatus: document.getElementById("liveStatus"),
+    liveStatusText: document.getElementById("liveStatusText"),
+    endLiveBtn: document.getElementById("endLiveBtn"),
 
     chatArea: document.getElementById("chatArea")
 };
@@ -87,6 +93,10 @@ const state = {
     audioChunks: [],
     selectedFile: null,
     discardRecording: false,
+    speechEnabled: false,
+    liveMode: false,
+    liveRecognition: null,
+    liveRestartPending: false,
 
     abortController: null,
     requestNumber: 0,
@@ -193,6 +203,8 @@ function initializeApp() {
     initializeNavigation();
     initializeChat();
     initializeVoiceRecognition();
+    initializeSpeechOutput();
+    initializeLiveMode();
     initializeKeyboard();
     initializeConversationHistory();
     initializeAdditionalButtons();
@@ -661,7 +673,7 @@ function restoreConversation() {
    12. ENVOI DES MESSAGES
    ========================================================== */
 
-async function sendMessage() {
+async function sendMessage(overrideMessage = null) {
 
     if (state.loading) return;
 
@@ -669,7 +681,7 @@ async function sendMessage() {
 
     if (!input) return;
 
-    const message = input.value.trim();
+    const message = overrideMessage !== null ? String(overrideMessage).trim() : input.value.trim();
     const selectedFile = state.selectedFile;
 
     if (!message && !selectedFile) return;
@@ -684,7 +696,7 @@ async function sendMessage() {
         return;
     }
 
-    input.value = "";
+    if (overrideMessage === null) input.value = "";
     autoResizeTextarea();
 
     if (elements.welcomeScreen) {
@@ -727,6 +739,7 @@ async function sendMessage() {
             const formData = new FormData();
             formData.append("file", selectedFile, selectedFile.name || "fichier");
             formData.append("message", message || "Analyse ce fichier et explique son contenu.");
+            formData.append("language", elements.languageSelect?.value || "fr-FR");
             endpoint = "/web/analyze";
             requestOptions = {
                 method: "POST",
@@ -743,7 +756,7 @@ async function sendMessage() {
                 },
                 credentials: "same-origin",
                 signal: controller.signal,
-                body: JSON.stringify({ message, conversation_id: state.conversationId })
+                body: JSON.stringify({ message, conversation_id: state.conversationId, language: elements.languageSelect?.value || "fr-FR" })
             };
         }
 
@@ -791,6 +804,7 @@ async function sendMessage() {
         }
 
         addMessage("assistant", answer);
+        if (state.speechEnabled || state.liveMode) speakText(answer);
 
         if (selectedFile) {
             state.selectedFile = null;
@@ -863,8 +877,12 @@ function addMessage(role, content) {
 
     const text = document.createElement("div");
     text.className = "message-text";
-    text.textContent = content;
-    text.style.whiteSpace = "pre-wrap";
+    if (role === "assistant") {
+        text.innerHTML = formatAssistantMessage(content);
+    } else {
+        text.textContent = content;
+        text.style.whiteSpace = "pre-wrap";
+    }
 
     contentBox.appendChild(text);
     message.appendChild(contentBox);
@@ -999,6 +1017,167 @@ function escapeCertificate(value){return String(value||"").replace(/[&<>"']/g,c=
    15. ENREGISTREMENT VOCAL ET TRANSCRIPTION IA
    ========================================================== */
 
+/* ==========================================================
+   15. VOIX, LANGUES ET MODE LIVE
+   ========================================================== */
+
+function initializeSpeechOutput() {
+    const saved = storageGet("speech_enabled");
+    state.speechEnabled = saved === "true";
+    updateSpeakButton();
+    elements.speakToggle?.addEventListener("click", () => {
+        state.speechEnabled = !state.speechEnabled;
+        storageSet("speech_enabled", String(state.speechEnabled));
+        updateSpeakButton();
+        if (!state.speechEnabled) window.speechSynthesis?.cancel();
+        showNotification(state.speechEnabled ? "Lecture vocale activée." : "Lecture vocale désactivée.");
+    });
+    const savedLanguage = storageGet("conversation_language");
+    if (savedLanguage && elements.languageSelect) elements.languageSelect.value = savedLanguage;
+    elements.languageSelect?.addEventListener("change", () => {
+        storageSet("conversation_language", elements.languageSelect.value);
+        if (state.recognition) state.recognition.lang = elements.languageSelect.value;
+        showNotification(`Langue sélectionnée : ${elements.languageSelect.selectedOptions[0]?.textContent || elements.languageSelect.value}`);
+    });
+}
+
+function updateSpeakButton() {
+    if (!elements.speakToggle) return;
+    elements.speakToggle.setAttribute("aria-pressed", String(state.speechEnabled));
+    elements.speakToggle.classList.toggle("active", state.speechEnabled);
+    elements.speakToggle.title = state.speechEnabled ? "Désactiver la lecture vocale" : "Lire les réponses à voix haute";
+}
+
+function speakText(value) {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+        showNotification("La synthèse vocale n'est pas disponible sur ce navigateur.", "error");
+        return;
+    }
+    const plain = String(value || "").replace(/```[\s\S]*?```/g, " bloc de code. ").replace(/[#*_>`]/g, " ").replace(/\s+/g, " ").trim();
+    if (!plain) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(plain.slice(0, 12000));
+    utterance.lang = elements.languageSelect?.value || "fr-FR";
+    utterance.rate = 1;
+    utterance.pitch = 1;
+    const voices = window.speechSynthesis.getVoices();
+    const prefix = utterance.lang.split("-")[0].toLowerCase();
+    const voice = voices.find(item => item.lang?.toLowerCase() === utterance.lang.toLowerCase()) || voices.find(item => item.lang?.toLowerCase().startsWith(prefix));
+    if (voice) utterance.voice = voice;
+    utterance.onend = () => { if (state.liveMode) window.setTimeout(safeStartLiveRecognition, 250); };
+    utterance.onerror = () => { if (state.liveMode) window.setTimeout(safeStartLiveRecognition, 500); };
+    window.speechSynthesis.speak(utterance);
+}
+
+function initializeLiveMode() {
+    elements.liveModeBtn?.addEventListener("click", startLiveMode);
+    elements.endLiveBtn?.addEventListener("click", stopLiveMode);
+}
+
+function startLiveMode() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition || !window.speechSynthesis) {
+        showNotification("Le Mode Live nécessite un navigateur compatible avec la reconnaissance et la synthèse vocales.", "error");
+        return;
+    }
+    if (state.liveMode) return;
+    state.liveMode = true;
+    state.speechEnabled = true;
+    updateSpeakButton();
+    elements.liveStatus.hidden = false;
+    elements.liveStatusText.textContent = "Je vous écoute…";
+    elements.liveModeBtn.classList.add("active");
+    const recognition = new SpeechRecognition();
+    state.liveRecognition = recognition;
+    recognition.lang = elements.languageSelect?.value || "fr-FR";
+    recognition.continuous = true;
+    recognition.interimResults = false;
+    recognition.onresult = async event => {
+        const last = event.results[event.results.length - 1];
+        if (!last?.isFinal || !last[0]?.transcript?.trim() || state.loading) return;
+        const transcript = last[0].transcript.trim();
+        elements.liveStatusText.textContent = "STEM réfléchit…";
+        recognition.stop();
+        await sendMessage(transcript);
+        if (state.liveMode) {
+            elements.liveStatusText.textContent = "Je vous écoute…";
+            window.setTimeout(() => { if (state.liveMode) safeStartLiveRecognition(); }, 500);
+        }
+    };
+    recognition.onerror = event => {
+        if (event.error !== "no-speech" && event.error !== "aborted") {
+            elements.liveStatusText.textContent = "Problème de microphone";
+            showNotification("La reconnaissance vocale a rencontré un problème.", "error");
+        }
+    };
+    recognition.onend = () => {
+        if (state.liveMode && !state.loading && !window.speechSynthesis.speaking) {
+            window.setTimeout(() => { if (state.liveMode) safeStartLiveRecognition(); }, 350);
+        }
+    };
+    safeStartLiveRecognition();
+}
+
+function safeStartLiveRecognition() {
+    if (!state.liveMode || !state.liveRecognition || state.loading || window.speechSynthesis?.speaking) return;
+    try { state.liveRecognition.start(); } catch (error) { /* start may already be active */ }
+}
+
+function stopLiveMode() {
+    state.liveMode = false;
+    try { state.liveRecognition?.stop(); } catch (error) { /* already stopped */ }
+    state.liveRecognition = null;
+    window.speechSynthesis?.cancel();
+    if (elements.liveStatus) elements.liveStatus.hidden = true;
+    elements.liveModeBtn?.classList.remove("active");
+}
+
+function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, char => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[char]));
+}
+
+function formatAssistantMessage(value) {
+    const source = escapeHtml(value).replace(/\r\n?/g, "\n");
+    const blocks = source.split(/```([\w-]*)\n([\s\S]*?)```/g);
+    let html = "";
+    for (let i = 0; i < blocks.length; i++) {
+        if (i % 3 === 1) {
+            const code = blocks[i + 1] || "";
+            html += `<pre class="message-code"><code>${code}</code></pre>`;
+            i += 2;
+            continue;
+        }
+        let part = blocks[i];
+        part = part.replace(/^### (.+)$/gm, "<h4>$1</h4>").replace(/^## (.+)$/gm, "<h3>$1</h3>").replace(/^# (.+)$/gm, "<h2>$1</h2>");
+        part = part.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, "$1<em>$2</em>").replace(/`([^`]+)`/g, "<code>$1</code>");
+        const lines = part.split("\n");
+        let listType = null;
+        let paragraph = [];
+        const flushParagraph = () => { if (paragraph.length) { html += `<p>${paragraph.join("<br>")}</p>`; paragraph = []; } };
+        const closeList = () => { if (listType) { html += listType === "ol" ? "</ol>" : "</ul>"; listType = null; } };
+        for (let n = 0; n < lines.length; n++) {
+            const line = lines[n];
+            const unordered = line.match(/^\s*[-*]\s+(.+)$/);
+            const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+            const isTable = line.includes("|") && n + 1 < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[n + 1]);
+            if (isTable) {
+                flushParagraph(); closeList();
+                const cells = value => value.trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim());
+                const headers = cells(line); n++;
+                html += "<div class=\"message-table-wrap\"><table class=\"message-table\"><thead><tr>" + headers.map(cell => `<th>${cell}</th>`).join("") + "</tr></thead><tbody>";
+                while (n + 1 < lines.length && lines[n + 1].includes("|")) { n++; const row = cells(lines[n]); html += "<tr>" + headers.map((_, index) => `<td>${row[index] || ""}</td>`).join("") + "</tr>"; }
+                html += "</tbody></table></div>";
+            } else if (unordered || ordered) {
+                flushParagraph(); const nextType = ordered ? "ol" : "ul";
+                if (listType !== nextType) { closeList(); html += nextType === "ol" ? "<ol>" : "<ul>"; listType = nextType; }
+                html += `<li>${(ordered || unordered)[1]}</li>`;
+            } else { closeList(); if (!line.trim()) flushParagraph(); else paragraph.push(line); }
+        }
+        flushParagraph(); closeList();
+    }
+    return html || "<p></p>";
+}
+
 function initializeVoiceRecognition() {
     elements.voiceBtn?.addEventListener("click", toggleVoiceRecording);
 }
@@ -1086,7 +1265,7 @@ function initializeSpeechRecognitionFallback() {
     }
     if (!state.recognition) {
         state.recognition = new SpeechRecognition();
-        state.recognition.lang = "fr-FR";
+        state.recognition.lang = elements.languageSelect?.value || "fr-FR";
         state.recognition.continuous = true;
         state.recognition.interimResults = true;
         state.recognition.onresult = event => {
@@ -1146,10 +1325,15 @@ function stopVoiceRecognition() {
 }
 
 function selectAttachment(file) {
-    const allowed = ["image/jpeg", "image/png", "image/webp", "application/pdf", "text/plain", "text/csv"];
-    const mime = (file.type || "").toLowerCase();
+    const mime = (file.type || "").toLowerCase().split(";")[0].trim();
+    const allowed = [
+        "application/pdf", "text/plain", "text/csv",
+        "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif",
+        "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/aac", "audio/flac",
+        "video/mp4", "video/mpeg", "video/mov", "video/quicktime", "video/webm"
+    ];
     if (!allowed.includes(mime)) {
-        showNotification("Format non pris en charge. Choisissez une image, un PDF, un fichier TXT ou CSV.", "error");
+        showNotification("Format non pris en charge. Envoyez une image, un PDF, un TXT/CSV, un audio ou une vidéo MP4/WEBM/MOV.", "error");
         return;
     }
     if (file.size > 15 * 1024 * 1024) {
@@ -1170,7 +1354,8 @@ function renderAttachmentPreview() {
     }
     host.hidden = false;
     const label = document.createElement("span");
-    label.textContent = `📎 ${state.selectedFile.name} · ${(state.selectedFile.size / 1024 / 1024).toFixed(2)} Mo`;
+    const typeLabel = state.selectedFile.type.startsWith("image/") ? "Image" : state.selectedFile.type.startsWith("audio/") ? "Audio" : state.selectedFile.type.startsWith("video/") ? "Vidéo" : "Document";
+    label.textContent = `📎 ${typeLabel} · ${state.selectedFile.name} · ${(state.selectedFile.size / 1024 / 1024).toFixed(2)} Mo`;
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "attachment-remove";
