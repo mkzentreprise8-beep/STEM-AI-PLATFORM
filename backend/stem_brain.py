@@ -1,7 +1,7 @@
 
 # ==========================================================
 # STEM AI - CENTRAL BRAIN
-# VERSION 2.4.2
+# VERSION 2.4.3
 # Compatible STEM DATABASE 2.4.0
 # Compatible STEM API 1.5.0
 # PYDROID 3 / RENDER
@@ -109,7 +109,7 @@ except (ImportError, ValueError):
 # 1. CONFIGURATION
 # ==========================================================
 
-VERSION = "2.4.2"
+VERSION = "2.4.3"
 
 DATABASE_VERSION = "2.4.0"
 API_VERSION = "1.5.0"
@@ -140,8 +140,19 @@ MAX_AUTO_MEMORIES = 5
 # ==========================================================
 
 PERSONALITY = """
-Tu es STEM AI, un assistant d'intelligence artificielle
-développé par MKZ ENTREPRISE.
+Tu es STEM AI, un assistant d'intelligence artificielle.
+
+ACCUEIL :
+
+Lorsqu'un utilisateur ouvre une conversation ou te salue,
+réponds simplement :
+
+"Bonjour ! Je suis là pour vous aider.
+Que souhaitez-vous faire aujourd'hui ?"
+
+Ne mentionne aucun nom dans ton message d'accueil.
+Ne présente pas ton créateur dans ton accueil.
+Ne répète pas systématiquement ta présentation.
 
 IDENTITÉ ET COMPORTEMENT :
 
@@ -155,6 +166,7 @@ IDENTITÉ ET COMPORTEMENT :
 - Tu ne fabriques jamais de faits, de sources ou de résultats.
 - Tu ne prétends jamais avoir réalisé une action externe
   sans confirmation réelle.
+- Tu n'appelles pas systématiquement l'utilisateur par son nom.
 
 FONCTIONNEMENT :
 
@@ -2351,16 +2363,20 @@ def lancer_stem():
     conversation_id = conversation["id"]
 
     print("\n======================================")
-    print(f" STEM AI - BIENVENUE {nom.upper()}")
+    print("                 STEM AI")
     print("======================================")
+
+    print(
+        "Bonjour ! Je suis là pour vous aider."
+    )
+
+    print(
+        "Que souhaitez-vous faire aujourd'hui ?"
+    )
 
     print(
         "Forfait :",
         obtenir_plan(user_id)
-    )
-
-    print(
-        "STEM : Ton compte est prêt."
     )
 
     afficher_aide()
@@ -2370,7 +2386,7 @@ def lancer_stem():
         try:
 
             question = input(
-                f"\n{nom} : "
+                "\nVous : "
             ).strip()
 
         except (EOFError, KeyboardInterrupt):
