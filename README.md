@@ -364,13 +364,22 @@ L'objectif est de construire une plateforme IA indépendante, évolutive et acce
 
 Développé par **MKZ ENTREPRISE**.
 
+## STEM AI 0.8.0 — STEM Academy et interface conversationnelle
 
-## Correctif 0.7.2 — isolation des historiques
+Cette mise à jour ajoute une première formation guidée « Les fondamentaux de
+l'intelligence artificielle » (3 leçons et une évaluation finale), un certificat
+imprimable après réussite de toutes les questions, une présentation de chat sans
+étiquettes de rôle répétitives, un indicateur animé de génération et un stockage
+local des conversations/progressions isolé par identifiant de compte.
 
-- Le stockage local du navigateur est désormais séparé par identifiant numérique du compte authentifié (`stem_account_<id>_...`).
-- L'ancien stockage global `stem_conversations` n'est ni lu, ni déplacé, ni supprimé : son propriétaire ne peut pas être déterminé de manière fiable.
-- Les historiques serveur restent protégés par le JWT et le `user_id` vérifié dans STEM API / STEM Brain / STEM Database.
-- La migration SQLite ajoute maintenant `messages.user_id` avant de créer l'index qui en dépend. La migration PostgreSQL ajoute également cette colonne si elle manque.
-- Les messages historiques ne sont rattachés qu'en cas de correspondance exacte entre `conversations.external_id` et `users.whatsapp_id`. Les lignes ambiguës restent inchangées.
+**Limite importante du certificat 0.8.0 :** la progression et le certificat sont
+actuellement enregistrés dans le navigateur de l'utilisateur. Le numéro de
+certificat n'est pas encore vérifiable dans une base centrale et le certificat
+n'est donc pas une preuve institutionnelle infalsifiable. Pour une délivrance
+officielle vérifiable depuis plusieurs appareils, il faudra ajouter l'enregistrement
+central côté API/DB et une page publique de vérification.
 
-**Important :** conserver les fichiers `stem_users.db`, `backend/stem_users.db` et leurs fichiers SQLite associés lors du remplacement des sources. Cette livraison ne contient aucune base de données utilisateur.
+Le serveur utilise maintenant automatiquement `frontend/templates` et
+`frontend/static` lorsque les dossiers racine historiques ne contiennent pas
+les ressources attendues. Les bases SQLite de production ne sont pas incluses
+et ne doivent pas être remplacées pendant le déploiement.

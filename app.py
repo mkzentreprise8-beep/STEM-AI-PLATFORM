@@ -2,9 +2,9 @@
 # ==========================================================
 # STEM AI PLATFORM
 # VERSION 0.7.1
-# CENTRAL BRAIN 2.4.3
-# DATABASE 2.4.2
-# API 1.5.1
+# CENTRAL BRAIN 2.4.2
+# DATABASE 2.4.0
+# API 1.5.0
 #
 # AUTHENTIFICATION WEB
 # LOGIN / REGISTER / LOGOUT
@@ -52,10 +52,10 @@ from pydantic import BaseModel, Field
 
 PLATFORM_NAME = "STEM AI PLATFORM"
 
-PLATFORM_VERSION = "0.7.2"
-BRAIN_VERSION = "2.4.3"
-DATABASE_VERSION = "2.4.2"
-API_VERSION = "1.5.1"
+PLATFORM_VERSION = "0.8.0"
+BRAIN_VERSION = "2.4.2"
+DATABASE_VERSION = "2.4.0"
+API_VERSION = "1.5.0"
 
 CREATOR_NAME = "MKZ ENTREPRISE"
 
@@ -163,13 +163,25 @@ def trouver_dossier_projet():
 
 BASE_DIR = trouver_dossier_projet()
 
-TEMPLATES_DIR = BASE_DIR / "templates"
-STATIC_DIR = BASE_DIR / "static"
+# Respecte la structure réellement livrée dans le projet :
+# frontend/templates et frontend/static. Les dossiers racine
+# historiques restent pris en charge s'ils existent déjà.
+FRONTEND_DIR = BASE_DIR / "frontend"
+TEMPLATES_DIR = (
+    BASE_DIR / "templates"
+    if (BASE_DIR / "templates" / "index.html").is_file()
+    else FRONTEND_DIR / "templates"
+)
+STATIC_DIR = (
+    BASE_DIR / "static"
+    if (BASE_DIR / "static" / "css" / "style.css").is_file()
+    else FRONTEND_DIR / "static"
+)
 
 TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
 (STATIC_DIR / "css").mkdir(parents=True, exist_ok=True)
 (STATIC_DIR / "js").mkdir(parents=True, exist_ok=True)
-(STATIC_DIR / "images").mkdir(parents=True, exist_ok=True)
+(STATIC_DIR / "image").mkdir(parents=True, exist_ok=True)
 
 logger.info("Projet STEM AI : %s", BASE_DIR)
 
@@ -871,7 +883,6 @@ async def platform(request: Request):
         "index.html",
         {
             "user": user,
-            "user_id": user.get("id"),
             "user_name": (
                 user.get("name")
                 or user.get("display_name")
