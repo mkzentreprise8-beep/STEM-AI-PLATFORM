@@ -2,8 +2,8 @@
 /* ==========================================================
    STEM AI PLATFORM
    APPLICATION JAVASCRIPT
-   VERSION 2.0.0
-   CHAT INTERFACE
+   VERSION 2.1.1
+   MINIMAL CHAT INTERFACE
    ========================================================== */
 
 "use strict";
@@ -15,7 +15,7 @@
 
 const STEM_CONFIG = {
     appName: "STEM AI",
-    version: "2.0.0",
+    version: "2.1.1",
     chatEndpoint: "/web/chat",
     infoEndpoint: "/platform/info",
     maxMessageLength: 12000,
@@ -37,7 +37,6 @@ const elements = {
     closeSidebar: document.getElementById("closeSidebar"),
 
     newChatBtn: document.getElementById("newChatBtn"),
-
     exploreBtn: document.getElementById("exploreBtn"),
     pluginsBtn: document.getElementById("pluginsBtn"),
     settingsBtn: document.getElementById("settingsBtn"),
@@ -69,19 +68,17 @@ const elements = {
 
 const state = {
     loading: false,
-
     messages: [],
 
     conversationId: null,
-
     localConversationId: null,
 
     conversations: [],
 
     recognition: null,
+    voiceActive: false,
 
     abortController: null,
-
     requestNumber: 0,
 
     connection: false
@@ -95,15 +92,12 @@ const state = {
 function storageGet(key) {
 
     try {
-
         return localStorage.getItem(
             STEM_CONFIG.storagePrefix + key
         );
 
     } catch (error) {
-
         console.warn("STORAGE GET ERROR:", error);
-
         return null;
     }
 }
@@ -112,7 +106,6 @@ function storageGet(key) {
 function storageSet(key, value) {
 
     try {
-
         localStorage.setItem(
             STEM_CONFIG.storagePrefix + key,
             value
@@ -121,25 +114,8 @@ function storageSet(key, value) {
         return true;
 
     } catch (error) {
-
         console.warn("STORAGE SET ERROR:", error);
-
         return false;
-    }
-}
-
-
-function storageRemove(key) {
-
-    try {
-
-        localStorage.removeItem(
-            STEM_CONFIG.storagePrefix + key
-        );
-
-    } catch (error) {
-
-        console.warn("STORAGE REMOVE ERROR:", error);
     }
 }
 
@@ -150,13 +126,45 @@ function generateId() {
         window.crypto &&
         typeof window.crypto.randomUUID === "function"
     ) {
-
         return window.crypto.randomUUID();
     }
 
     return (
         Date.now().toString(36) +
         Math.random().toString(36).substring(2)
+    );
+}
+
+
+function validateConversation(item) {
+
+    if (
+        !item ||
+        typeof item.id !== "string" ||
+        !Array.isArray(item.messages)
+    ) {
+        return false;
+    }
+
+    if (
+        typeof item.title !== "string" ||
+        !Number.isFinite(item.updatedAt)
+    ) {
+        return false;
+    }
+
+    if (
+        item.apiConversationId !== null &&
+        item.apiConversationId !== undefined &&
+        typeof item.apiConversationId !== "string"
+    ) {
+        return false;
+    }
+
+    return item.messages.every(message =>
+        message &&
+        ["user", "assistant"].includes(message.role) &&
+        typeof message.content === "string"
     );
 }
 
@@ -168,20 +176,13 @@ function generateId() {
 function initializeApp() {
 
     initializeNavigation();
-
     initializeChat();
-
     initializeVoiceRecognition();
-
     initializeKeyboard();
-
     initializeConversationHistory();
+    initializeAdditionalButtons();
 
     restoreConversation();
-
-    initializeSuggestions();
-
-    initializeAdditionalButtons();
 
     checkConnection();
 
@@ -195,7 +196,8 @@ if (document.readyState === "loading") {
 
     document.addEventListener(
         "DOMContentLoaded",
-        initializeApp
+        initializeApp,
+        { once: true }
     );
 
 } else {
@@ -205,7 +207,7 @@ if (document.readyState === "loading") {
 
 
 /* ==========================================================
-   6. NAVIGATION ET MENU LATÉRAL
+   6. NAVIGATION
    ========================================================== */
 
 function initializeNavigation() {
@@ -233,21 +235,18 @@ function initializeNavigation() {
     elements.exploreBtn?.addEventListener(
         "click",
         () => {
-
             closeSidebar();
-
-            window.location.href = "/description";
+            window.location.href = "/discover";
         }
     );
 
     elements.pluginsBtn?.addEventListener(
         "click",
         () => {
-
             closeSidebar();
 
             showNotification(
-                "L'espace Plugins sera activé dans une prochaine mise à jour."
+                "L'espace Plugins sera disponible après son intégration."
             );
         }
     );
@@ -255,11 +254,10 @@ function initializeNavigation() {
     elements.settingsBtn?.addEventListener(
         "click",
         () => {
-
             closeSidebar();
 
             showNotification(
-                "Les paramètres du compte seront disponibles prochainement."
+                "Les paramètres du compte ne sont pas encore disponibles."
             );
         }
     );
@@ -269,7 +267,6 @@ function initializeNavigation() {
 function openSidebar() {
 
     elements.sidebar?.classList.add("open");
-
     elements.overlay?.classList.add("active");
 }
 
@@ -277,7 +274,6 @@ function openSidebar() {
 function closeSidebar() {
 
     elements.sidebar?.classList.remove("open");
-
     elements.overlay?.classList.remove("active");
 }
 
@@ -291,9 +287,8 @@ function initializeAdditionalButtons() {
     elements.attachBtn?.addEventListener(
         "click",
         () => {
-
             showNotification(
-                "L'envoi de fichiers n'est pas encore activé."
+                "L'envoi de fichiers nécessite une intégration avec le serveur."
             );
         }
     );
@@ -307,12 +302,10 @@ function initializeAdditionalButtons() {
 
 async function shareConversation() {
 
-    const url = window.location.href;
-
     const shareData = {
         title: "STEM AI",
         text: "Découvrez STEM AI, votre assistant intelligent.",
-        url: url
+        url: window.location.href
     };
 
     try {
@@ -323,16 +316,16 @@ async function shareConversation() {
 
         } else if (navigator.clipboard?.writeText) {
 
-            await navigator.clipboard.writeText(url);
-
-            showNotification(
-                "Lien de la plateforme copié."
+            await navigator.clipboard.writeText(
+                window.location.href
             );
+
+            showNotification("Lien copié.");
 
         } else {
 
             showNotification(
-                "Le partage n'est pas disponible sur ce navigateur.",
+                "Le partage n'est pas disponible.",
                 "error"
             );
         }
@@ -361,9 +354,7 @@ function initializeChat() {
     elements.chatForm?.addEventListener(
         "submit",
         event => {
-
             event.preventDefault();
-
             sendMessage();
         }
     );
@@ -372,34 +363,6 @@ function initializeChat() {
         "input",
         autoResizeTextarea
     );
-
-}
-
-
-function initializeSuggestions() {
-
-    document.querySelectorAll(
-        ".suggestion-card"
-    ).forEach(button => {
-
-        button.addEventListener(
-            "click",
-            () => {
-
-                const prompt = button.dataset.prompt;
-
-                if (!prompt || state.loading) {
-                    return;
-                }
-
-                elements.messageInput.value = prompt;
-
-                autoResizeTextarea();
-
-                sendMessage();
-            }
-        );
-    });
 }
 
 
@@ -417,87 +380,94 @@ function autoResizeTextarea() {
 
 
 /* ==========================================================
-   9. NOUVELLE CONVERSATION
+   9. ANNULATION DES REQUÊTES
+   ========================================================== */
+
+function cancelCurrentRequest() {
+
+    state.requestNumber++;
+
+    if (state.abortController) {
+
+        state.abortController.abort();
+        state.abortController = null;
+    }
+
+    setLoading(false);
+}
+
+
+/* ==========================================================
+   10. NOUVELLE CONVERSATION
    ========================================================== */
 
 function newConversation() {
 
-    if (state.abortController) {
+    cancelCurrentRequest();
 
-        state.requestNumber++;
-
-        state.abortController.abort();
-    }
+    stopVoiceRecognition();
 
     state.messages = [];
-
     state.conversationId = null;
-
     state.localConversationId = null;
 
-    state.abortController = null;
-
-    setLoading(false);
-
     if (elements.messagesContainer) {
-
-        elements.messagesContainer.innerHTML = "";
+        elements.messagesContainer.replaceChildren();
     }
 
     if (elements.welcomeScreen) {
-
         elements.welcomeScreen.style.display = "flex";
     }
 
     if (elements.messageInput) {
 
         elements.messageInput.value = "";
-
         elements.messageInput.style.height = "auto";
-
         elements.messageInput.focus();
     }
 
     closeSidebar();
 
     renderConversationHistory();
-
     scrollChatToBottom();
 }
 
 
 /* ==========================================================
-   10. HISTORIQUE DES CONVERSATIONS
+   11. HISTORIQUE DES CONVERSATIONS
    ========================================================== */
 
 function initializeConversationHistory() {
 
     const saved = storageGet("conversations");
 
-    if (saved) {
+    if (!saved) {
+        state.conversations = [];
+        renderConversationHistory();
+        return;
+    }
 
-        try {
+    try {
 
-            const parsed = JSON.parse(saved);
+        const parsed = JSON.parse(saved);
 
-            if (Array.isArray(parsed)) {
+        if (Array.isArray(parsed)) {
 
-                state.conversations = parsed.filter(item =>
-                    item &&
-                    typeof item.id === "string" &&
-                    Array.isArray(item.messages)
-                );
-            }
+            state.conversations = parsed
+                .filter(validateConversation)
+                .sort((a, b) => b.updatedAt - a.updatedAt)
+                .slice(0, STEM_CONFIG.maxConversations);
 
-        } catch (error) {
-
-            console.error(
-                "HISTORY RESTORE ERROR:",
-                error
-            );
+        } else {
 
             state.conversations = [];
         }
+
+    } catch (error) {
+
+        console.error("HISTORY RESTORE ERROR:", error);
+
+        state.conversations = [];
     }
 
     renderConversationHistory();
@@ -506,12 +476,9 @@ function initializeConversationHistory() {
 
 function saveConversation() {
 
-    if (state.messages.length === 0) {
-        return;
-    }
+    if (state.messages.length === 0) return;
 
     if (!state.localConversationId) {
-
         state.localConversationId = generateId();
     }
 
@@ -523,17 +490,20 @@ function saveConversation() {
         ? firstUserMessage.content.slice(0, 48)
         : "Nouvelle conversation";
 
-    const existingIndex = state.conversations.findIndex(
-        item => item.id === state.localConversationId
-    );
-
     const conversation = {
         id: state.localConversationId,
         apiConversationId: state.conversationId,
         title: title,
-        messages: state.messages,
+        messages: state.messages.map(item => ({
+            role: item.role,
+            content: item.content
+        })),
         updatedAt: Date.now()
     };
+
+    const existingIndex = state.conversations.findIndex(
+        item => item.id === state.localConversationId
+    );
 
     if (existingIndex >= 0) {
 
@@ -568,14 +538,13 @@ function renderConversationHistory() {
 
     if (!container) return;
 
-    container.innerHTML = "";
+    container.replaceChildren();
 
     if (state.conversations.length === 0) {
 
         const empty = document.createElement("p");
 
         empty.className = "empty-history";
-
         empty.textContent =
             "Vos conversations apparaîtront ici.";
 
@@ -589,35 +558,25 @@ function renderConversationHistory() {
         const button = document.createElement("button");
 
         button.type = "button";
-
         button.className = "history-item";
 
         if (
             conversation.id === state.localConversationId
         ) {
-
             button.classList.add("active");
         }
 
         const icon = document.createElement("span");
-
         icon.textContent = "◈";
 
         const title = document.createElement("span");
-
         title.textContent = conversation.title;
 
-        button.appendChild(icon);
-
-        button.appendChild(title);
+        button.append(icon, title);
 
         button.addEventListener(
             "click",
-            () => {
-
-                loadConversation(conversation.id);
-
-            }
+            () => loadConversation(conversation.id)
         );
 
         container.appendChild(button);
@@ -633,12 +592,8 @@ function loadConversation(id) {
 
     if (!conversation) return;
 
-    if (state.abortController) {
-
-        state.requestNumber++;
-
-        state.abortController.abort();
-    }
+    cancelCurrentRequest();
+    stopVoiceRecognition();
 
     state.localConversationId = conversation.id;
 
@@ -650,63 +605,51 @@ function loadConversation(id) {
         content: item.content
     }));
 
-    setLoading(false);
-
     if (elements.welcomeScreen) {
-
         elements.welcomeScreen.style.display = "none";
     }
 
     if (elements.messagesContainer) {
 
-        elements.messagesContainer.innerHTML = "";
+        elements.messagesContainer.replaceChildren();
 
         state.messages.forEach(item => {
-
             addMessage(item.role, item.content);
-
         });
     }
 
     renderConversationHistory();
 
     closeSidebar();
-
     scrollChatToBottom();
 }
 
 
 function restoreConversation() {
 
-    if (state.conversations.length === 0) {
+    if (state.conversations.length === 0) return;
 
-        return;
-    }
-
-    const lastConversation = state.conversations[0];
-
-    loadConversation(lastConversation.id);
+    loadConversation(state.conversations[0].id);
 }
 
 
 /* ==========================================================
-   11. ENVOI DES MESSAGES
+   12. ENVOI DES MESSAGES
    ========================================================== */
 
 async function sendMessage() {
 
     if (state.loading) return;
 
-    if (!elements.messageInput) return;
+    const input = elements.messageInput;
 
-    const message = elements.messageInput.value.trim();
+    if (!input) return;
+
+    const message = input.value.trim();
 
     if (!message) return;
 
-    if (
-        message.length >
-        STEM_CONFIG.maxMessageLength
-    ) {
+    if (message.length > STEM_CONFIG.maxMessageLength) {
 
         showNotification(
             "Votre message dépasse la longueur autorisée.",
@@ -716,12 +659,10 @@ async function sendMessage() {
         return;
     }
 
-    elements.messageInput.value = "";
-
+    input.value = "";
     autoResizeTextarea();
 
     if (elements.welcomeScreen) {
-
         elements.welcomeScreen.style.display = "none";
     }
 
@@ -760,7 +701,6 @@ async function sendMessage() {
                 },
 
                 credentials: "same-origin",
-
                 signal: controller.signal,
 
                 body: JSON.stringify({
@@ -774,16 +714,19 @@ async function sendMessage() {
             () => ({})
         );
 
-        if (requestId !== state.requestNumber) {
-            return;
-        }
+        if (requestId !== state.requestNumber) return;
 
         if (!response.ok) {
 
-            throw new Error(
+            const detail =
                 data.detail ||
                 data.message ||
-                `Erreur HTTP ${response.status}`
+                `Erreur HTTP ${response.status}`;
+
+            throw new Error(
+                typeof detail === "string"
+                    ? detail
+                    : "Une erreur est survenue sur le serveur."
             );
         }
 
@@ -796,7 +739,6 @@ async function sendMessage() {
             typeof answer !== "string" ||
             !answer.trim()
         ) {
-
             throw new Error(
                 "STEM AI n'a pas retourné de réponse valide."
             );
@@ -806,9 +748,7 @@ async function sendMessage() {
             data.conversation_id !== undefined &&
             data.conversation_id !== null
         ) {
-
-            state.conversationId =
-                data.conversation_id;
+            state.conversationId = data.conversation_id;
         }
 
         addMessage("assistant", answer);
@@ -824,14 +764,9 @@ async function sendMessage() {
 
     } catch (error) {
 
-        if (requestId !== state.requestNumber) {
-            return;
-        }
+        if (requestId !== state.requestNumber) return;
 
-        console.error(
-            "STEM AI CHAT ERROR:",
-            error
-        );
+        console.error("STEM AI CHAT ERROR:", error);
 
         if (error.name === "AbortError") {
 
@@ -868,7 +803,7 @@ async function sendMessage() {
 
 
 /* ==========================================================
-   12. AFFICHAGE DES MESSAGES
+   13. AFFICHAGE DES MESSAGES
    ========================================================== */
 
 function addMessage(role, content) {
@@ -884,7 +819,6 @@ function addMessage(role, content) {
     const avatar = document.createElement("div");
 
     avatar.className = "message-avatar";
-
     avatar.textContent =
         role === "assistant" ? "S" : "U";
 
@@ -895,25 +829,18 @@ function addMessage(role, content) {
     const roleLabel = document.createElement("div");
 
     roleLabel.className = "message-role";
-
     roleLabel.textContent =
         role === "assistant" ? "STEM AI" : "Vous";
 
     const text = document.createElement("div");
 
     text.className = "message-text";
-
     text.textContent = content;
-
     text.style.whiteSpace = "pre-wrap";
 
-    contentBox.appendChild(roleLabel);
+    contentBox.append(roleLabel, text);
 
-    contentBox.appendChild(text);
-
-    message.appendChild(avatar);
-
-    message.appendChild(contentBox);
+    message.append(avatar, contentBox);
 
     container.appendChild(message);
 
@@ -929,13 +856,12 @@ function scrollChatToBottom() {
 
         elements.chatArea.scrollTop =
             elements.chatArea.scrollHeight;
-
     });
 }
 
 
 /* ==========================================================
-   13. INDICATEUR DE CHARGEMENT
+   14. INDICATEUR DE CHARGEMENT
    ========================================================== */
 
 function setLoading(loading) {
@@ -943,12 +869,10 @@ function setLoading(loading) {
     state.loading = loading;
 
     if (elements.sendBtn) {
-
         elements.sendBtn.disabled = loading;
     }
 
     if (elements.messageInput) {
-
         elements.messageInput.disabled = loading;
     }
 
@@ -963,13 +887,11 @@ function setLoading(loading) {
             indicator = document.createElement("div");
 
             indicator.id = "stemTypingIndicator";
-
             indicator.className = "message assistant";
 
             const avatar = document.createElement("div");
 
             avatar.className = "message-avatar";
-
             avatar.textContent = "S";
 
             const dots = document.createElement("div");
@@ -979,33 +901,27 @@ function setLoading(loading) {
             for (let i = 0; i < 3; i++) {
 
                 const dot = document.createElement("span");
-
                 dots.appendChild(dot);
             }
 
-            indicator.appendChild(avatar);
-
-            indicator.appendChild(dots);
+            indicator.append(avatar, dots);
 
             elements.messagesContainer.appendChild(
                 indicator
             );
         }
 
+        scrollChatToBottom();
+
     } else {
 
         indicator?.remove();
-    }
-
-    if (loading) {
-
-        scrollChatToBottom();
     }
 }
 
 
 /* ==========================================================
-   14. RECONNAISSANCE VOCALE
+   15. RECONNAISSANCE VOCALE
    ========================================================== */
 
 function initializeVoiceRecognition() {
@@ -1019,7 +935,6 @@ function initializeVoiceRecognition() {
         elements.voiceBtn?.addEventListener(
             "click",
             () => {
-
                 showNotification(
                     "La reconnaissance vocale n'est pas prise en charge par ce navigateur.",
                     "error"
@@ -1033,10 +948,15 @@ function initializeVoiceRecognition() {
     state.recognition = new SpeechRecognition();
 
     state.recognition.lang = "fr-FR";
-
     state.recognition.continuous = false;
-
     state.recognition.interimResults = false;
+
+    state.recognition.onstart = () => {
+
+        state.voiceActive = true;
+
+        elements.voiceBtn?.classList.add("recording");
+    };
 
     state.recognition.onresult = event => {
 
@@ -1045,10 +965,11 @@ function initializeVoiceRecognition() {
 
         if (!elements.messageInput) return;
 
-        elements.messageInput.value =
-            elements.messageInput.value
-                ? elements.messageInput.value + " " + transcript
-                : transcript;
+        const current = elements.messageInput.value.trim();
+
+        elements.messageInput.value = current
+            ? current + " " + transcript
+            : transcript;
 
         autoResizeTextarea();
 
@@ -1057,57 +978,79 @@ function initializeVoiceRecognition() {
 
     state.recognition.onerror = event => {
 
-        console.error(
-            "VOICE ERROR:",
-            event.error
-        );
+        console.error("VOICE ERROR:", event.error);
 
-        showNotification(
-            "Erreur pendant la reconnaissance vocale.",
-            "error"
-        );
+        if (event.error !== "aborted") {
+
+            showNotification(
+                "Erreur pendant la reconnaissance vocale.",
+                "error"
+            );
+        }
     };
 
     state.recognition.onend = () => {
+
+        state.voiceActive = false;
 
         elements.voiceBtn?.classList.remove("recording");
     };
 
     elements.voiceBtn?.addEventListener(
         "click",
-        () => {
-
-            try {
-
-                state.recognition.start();
-
-                elements.voiceBtn.classList.add(
-                    "recording"
-                );
-
-                showNotification(
-                    "Parlez maintenant..."
-                );
-
-            } catch (error) {
-
-                console.error(
-                    "VOICE START ERROR:",
-                    error
-                );
-
-                showNotification(
-                    "La reconnaissance vocale est déjà active.",
-                    "error"
-                );
-            }
-        }
+        toggleVoiceRecognition
     );
 }
 
 
+function toggleVoiceRecognition() {
+
+    if (!state.recognition) return;
+
+    if (state.voiceActive) {
+
+        stopVoiceRecognition();
+
+        return;
+    }
+
+    try {
+
+        state.recognition.start();
+
+    } catch (error) {
+
+        console.error("VOICE START ERROR:", error);
+
+        showNotification(
+            "Impossible de démarrer la reconnaissance vocale.",
+            "error"
+        );
+    }
+}
+
+
+function stopVoiceRecognition() {
+
+    if (!state.recognition || !state.voiceActive) return;
+
+    try {
+
+        state.recognition.stop();
+
+    } catch (error) {
+
+        console.warn("VOICE STOP ERROR:", error);
+    }
+
+    state.voiceActive = false;
+
+    elements.voiceBtn?.classList.remove("recording");
+}
+
+
 /* ==========================================================
-   15. CLAVIER
+   16. CLAVIER
    ========================================================== */
 
 function initializeKeyboard() {
@@ -1131,7 +1074,7 @@ function initializeKeyboard() {
 
 
 /* ==========================================================
-   16. NOTIFICATIONS
+   17. NOTIFICATIONS
    ========================================================== */
 
 function showNotification(
@@ -1142,7 +1085,6 @@ function showNotification(
     const notification = document.createElement("div");
 
     notification.className = "stem-notification";
-
     notification.textContent = message;
 
     notification.style.cssText = `
@@ -1153,42 +1095,32 @@ function showNotification(
         max-width: 320px;
         padding: 13px 17px;
         border-radius: 10px;
-        background: ${
-            type === "error"
-                ? "#572535"
-                : "#183d3b"
-        };
-        border: 1px solid ${
-            type === "error"
-                ? "#a74760"
-                : "#287c71"
-        };
+        background: ${type === "error" ? "#572535" : "#303030"};
+        border: 1px solid ${type === "error" ? "#a74760" : "#454545"};
         color: white;
-        font-size: 12px;
+        font-size: 13px;
         line-height: 1.5;
-        box-shadow: 0 8px 25px rgba(0,0,0,.25);
+        box-shadow: 0 5px 20px rgba(0,0,0,.2);
     `;
 
     document.body.appendChild(notification);
 
     window.setTimeout(() => {
-
         notification.remove();
-
     }, 3500);
 }
 
 
 /* ==========================================================
-   17. CONNEXION À LA PLATEFORME
+   18. CONNEXION À LA PLATEFORME
    ========================================================== */
 
 function setConnectionStatus(connected) {
 
-    state.connection = connected;
+    state.connection = Boolean(connected);
 
     console.log(
-        connected
+        state.connection
             ? "STEM AI : connexion disponible."
             : "STEM AI : connexion indisponible."
     );
@@ -1222,7 +1154,7 @@ async function checkConnection() {
 
 
 /* ==========================================================
-   18. API JAVASCRIPT PUBLIQUE
+   19. API JAVASCRIPT PUBLIQUE
    ========================================================== */
 
 window.STEM_AI = {
@@ -1236,23 +1168,23 @@ window.STEM_AI = {
     setConnectionStatus,
 
     getVersion() {
-
         return STEM_CONFIG.version;
     },
 
     getConversationId() {
-
         return state.conversationId;
     },
 
     getMessages() {
-
-        return [...state.messages];
+        return state.messages.map(item => ({ ...item }));
     },
 
     getConversations() {
-
-        return [...state.conversations];
+        return state.conversations.map(item => ({
+            ...item,
+            messages: item.messages.map(message => ({
+                ...message
+            }))
+        }));
     }
-
 };
