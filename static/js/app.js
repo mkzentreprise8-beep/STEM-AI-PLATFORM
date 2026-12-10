@@ -2,7 +2,7 @@
 /* ==========================================================
    STEM AI PLATFORM
    APPLICATION JAVASCRIPT
-   VERSION 2.1.1
+   VERSION 2.1.2
    MINIMAL CHAT INTERFACE
    ========================================================== */
 
@@ -15,14 +15,23 @@
 
 const STEM_CONFIG = {
     appName: "STEM AI",
-    version: "2.1.1",
+    version: "2.1.2",
     chatEndpoint: "/web/chat",
     infoEndpoint: "/platform/info",
     maxMessageLength: 12000,
     requestTimeout: 90000,
-    storagePrefix: "stem_",
     maxConversations: 50
 };
+
+// La clé de stockage est propre au compte authentifié.
+// En l'absence d'identifiant, le stockage est désactivé :
+// aucun historique partagé ne doit être affiché par défaut.
+const STEM_ACCOUNT_ID = Number(window.STEM_ACCOUNT_ID);
+const STEM_ACCOUNT_STORAGE_PREFIX = (
+    Number.isSafeInteger(STEM_ACCOUNT_ID) && STEM_ACCOUNT_ID > 0
+        ? `stem_account_${STEM_ACCOUNT_ID}_`
+        : null
+);
 
 
 /* ==========================================================
@@ -91,9 +100,11 @@ const state = {
 
 function storageGet(key) {
 
+    if (!STEM_ACCOUNT_STORAGE_PREFIX) return null;
+
     try {
         return localStorage.getItem(
-            STEM_CONFIG.storagePrefix + key
+            STEM_ACCOUNT_STORAGE_PREFIX + key
         );
 
     } catch (error) {
@@ -105,9 +116,11 @@ function storageGet(key) {
 
 function storageSet(key, value) {
 
+    if (!STEM_ACCOUNT_STORAGE_PREFIX) return false;
+
     try {
         localStorage.setItem(
-            STEM_CONFIG.storagePrefix + key,
+            STEM_ACCOUNT_STORAGE_PREFIX + key,
             value
         );
 
@@ -185,6 +198,12 @@ function initializeApp() {
     restoreConversation();
 
     checkConnection();
+
+    if (!STEM_ACCOUNT_STORAGE_PREFIX) {
+        console.error(
+            "STEM AI : identifiant de compte absent ; stockage local désactivé."
+        );
+    }
 
     console.log(
         `${STEM_CONFIG.appName} ${STEM_CONFIG.version} initialisé.`
