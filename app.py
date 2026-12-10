@@ -1,31 +1,44 @@
 
 # ==========================================================
 # STEM AI PLATFORM
-# VERSION 0.6.0
+# VERSION 0.7.1
 # CENTRAL BRAIN 2.4.2
-# DATABASE 2.5.0
+# DATABASE 2.4.0
 # API 1.5.0
+#
+# AUTHENTIFICATION WEB
+# LOGIN / REGISTER / LOGOUT
+# SESSION JWT COTE SERVEUR
 # FASTAPI / PYDROID 3 / RENDER
 #
-# ARCHITECTURE :
-# PUBLIC WEBSITE (CHAT INTERFACE)
-# -> WEB PLATFORM -> STEM API
-# -> STEM BRAIN -> POSTGRESQL
+# CREATOR IDENTITY: MKZ ENTREPRISE
 # ==========================================================
 
 import os
 import sys
-import uuid
 import logging
 import secrets
+import threading
+import time
 
 from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 
 import httpx
 
-from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi import (
+    FastAPI,
+    Request,
+    HTTPException,
+    Form
+)
+
+from fastapi.responses import (
+    HTMLResponse,
+    RedirectResponse
+)
+
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -34,15 +47,17 @@ from pydantic import BaseModel, Field
 
 
 # ==========================================================
-# 1. CONFIGURATION GÉNÉRALE
+# 1. CONFIGURATION
 # ==========================================================
 
 PLATFORM_NAME = "STEM AI PLATFORM"
 
-PLATFORM_VERSION = "0.6.0"
+PLATFORM_VERSION = "0.7.1"
 BRAIN_VERSION = "2.4.2"
-DATABASE_VERSION = "2.5.0"
+DATABASE_VERSION = "2.4.0"
 API_VERSION = "1.5.0"
+
+CREATOR_NAME = "MKZ ENTREPRISE"
 
 API_URL = os.getenv(
     "STEM_API_URL",
@@ -68,6 +83,14 @@ SESSION_SECRET = os.getenv(
     ""
 ).strip()
 
+SESSION_MAX_AGE = 60 * 60 * 24 * 30
+
+# Durée maximale d'une session côté serveur.
+WEB_SESSION_TTL = SESSION_MAX_AGE
+
+WEB_SESSIONS = {}
+WEB_SESSIONS_LOCK = threading.RLock()
+
 
 # ==========================================================
 # 2. JOURNALISATION
@@ -82,13 +105,12 @@ logger = logging.getLogger("STEM_PLATFORM")
 
 
 # ==========================================================
-# 3. CONFIGURATION DES SESSIONS
+# 3. SÉCURITÉ DES SESSIONS
 # ==========================================================
 
 if not SESSION_SECRET:
 
     if IS_RENDER:
-
         raise RuntimeError(
             "SESSION_SECRET absent. "
             "Configure cette variable dans Render."
@@ -136,14 +158,7 @@ def trouver_dossier_projet():
             ):
                 return parent
 
-    try:
-        return Path(__file__).resolve().parent
-    except Exception:
-        pass
-
-    raise RuntimeError(
-        "STEM-IA-PLATFORM introuvable."
-    )
+    return Path(__file__).resolve().parent
 
 
 BASE_DIR = trouver_dossier_projet()
@@ -151,39 +166,16 @@ BASE_DIR = trouver_dossier_projet()
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
 
-logger.info(
-    "Projet STEM AI : %s",
-    BASE_DIR
-)
+TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
+(STATIC_DIR / "css").mkdir(parents=True, exist_ok=True)
+(STATIC_DIR / "js").mkdir(parents=True, exist_ok=True)
+(STATIC_DIR / "images").mkdir(parents=True, exist_ok=True)
+
+logger.info("Projet STEM AI : %s", BASE_DIR)
 
 
 # ==========================================================
-# 5. PRÉPARATION DES DOSSIERS
-# ==========================================================
-
-TEMPLATES_DIR.mkdir(
-    parents=True,
-    exist_ok=True
-)
-
-(STATIC_DIR / "css").mkdir(
-    parents=True,
-    exist_ok=True
-)
-
-(STATIC_DIR / "js").mkdir(
-    parents=True,
-    exist_ok=True
-)
-
-(STATIC_DIR / "images").mkdir(
-    parents=True,
-    exist_ok=True
-)
-
-
-# ==========================================================
-# 6. MODÈLE DES REQUÊTES CHAT
+# 5. MODÈLES
 # ==========================================================
 
 class ChatRequest(BaseModel):
@@ -197,66 +189,37 @@ class ChatRequest(BaseModel):
 
 
 # ==========================================================
-# 7. APPLICATION FASTAPI
+# 6. APPLICATION FASTAPI
 # ==========================================================
 
 app = FastAPI(
     title=PLATFORM_NAME,
-    description=(
-        "Plateforme officielle STEM AI "
-        "connectée au cerveau central."
-    ),
+    description="Plateforme STEM AI éditée par MKZ ENTREPRISE.",
     version=PLATFORM_VERSION
 )
 
 
 # ==========================================================
-# 8. MIDDLEWARE DES SESSIONS
+# 7. MIDDLEWARE
 # ==========================================================
 
 app.add_middleware(
     SessionMiddleware,
     secret_key=SESSION_SECRET,
     session_cookie="stem_session",
-    max_age=60 * 60 * 24 * 30,
+    max_age=SESSION_MAX_AGE,
     same_site="lax",
     https_only=HTTPS_ONLY
 )
 
 
 # ==========================================================
-# 9. IDENTITÉ WEB
-# ==========================================================
-
-def obtenir_identite_web(request: Request):
-
-    if "stem_user_id" not in request.session:
-
-        request.session["stem_user_id"] = (
-            "web_" + uuid.uuid4().hex
-        )
-
-    if "stem_user_name" not in request.session:
-
-        request.session["stem_user_name"] = (
-            "Utilisateur web"
-        )
-
-    return {
-        "whatsapp_id": request.session["stem_user_id"],
-        "nom": request.session["stem_user_name"]
-    }
-
-
-# ==========================================================
-# 10. FICHIERS STATIQUES ET TEMPLATES
+# 8. FICHIERS STATIQUES ET TEMPLATES
 # ==========================================================
 
 app.mount(
     "/static",
-    StaticFiles(
-        directory=str(STATIC_DIR)
-    ),
+    StaticFiles(directory=str(STATIC_DIR)),
     name="static"
 )
 
@@ -266,38 +229,63 @@ templates = Jinja2Templates(
 
 
 # ==========================================================
-# 11. COMMUNICATION AVEC STEM API
+# 9. NETTOYAGE DES SESSIONS EXPIRÉES
 # ==========================================================
 
-def obtenir_entetes_api():
+def nettoyer_sessions_expirees():
+
+    maintenant = time.time()
+
+    with WEB_SESSIONS_LOCK:
+
+        expirees = [
+            session_id
+            for session_id, session in WEB_SESSIONS.items()
+            if session.get("expires_at", 0) <= maintenant
+        ]
+
+        for session_id in expirees:
+            WEB_SESSIONS.pop(session_id, None)
+
+
+# ==========================================================
+# 10. OUTILS DE COMMUNICATION API
+# ==========================================================
+
+def obtenir_entetes_api(token=None):
 
     if not API_KEY:
-
         raise HTTPException(
             status_code=503,
-            detail="STEM_API_KEY n'est pas configurée."
+            detail="Service temporairement indisponible."
         )
 
-    return {
+    headers = {
         "accept": "application/json",
         "Content-Type": "application/json",
         "X-API-Key": API_KEY
     }
 
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
 
-async def appeler_stem_api(
-    methode: str,
-    route: str,
-    payload: Optional[dict] = None
+    return headers
+
+
+async def requete_stem_api(
+    methode,
+    route,
+    payload=None,
+    token=None
 ):
 
-    headers = obtenir_entetes_api()
+    headers = obtenir_entetes_api(token)
 
     try:
 
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(100.0),
-            follow_redirects=True
+            follow_redirects=False
         ) as client:
 
             response = await client.request(
@@ -307,149 +295,673 @@ async def appeler_stem_api(
                 headers=headers
             )
 
-        if response.status_code >= 400:
-
-            logger.error(
-                "STEM API erreur HTTP %s sur %s",
-                response.status_code,
-                route
-            )
-
-            raise HTTPException(
-                status_code=502,
-                detail="STEM API a refusé la requête."
-            )
-
         try:
-            return response.json()
-
+            data = response.json()
         except ValueError:
+            data = {}
 
-            raise HTTPException(
-                status_code=502,
-                detail="Réponse JSON invalide de STEM API."
-            )
-
-    except HTTPException:
-        raise
+        return response.status_code, data
 
     except httpx.TimeoutException:
 
-        logger.exception(
-            "Délai dépassé pendant l'appel STEM API."
-        )
+        logger.exception("Délai API dépassé.")
 
         raise HTTPException(
             status_code=504,
-            detail="STEM API met trop de temps à répondre."
+            detail="STEM AI met trop de temps à répondre."
         )
 
     except httpx.RequestError:
 
-        logger.exception(
-            "Connexion à STEM API impossible."
-        )
+        logger.exception("Connexion API impossible.")
 
         raise HTTPException(
             status_code=502,
-            detail="Impossible de joindre STEM API."
+            detail="Connexion à STEM AI impossible."
         )
 
 
+async def appeler_stem_api(
+    methode,
+    route,
+    payload=None,
+    token=None
+):
+
+    status, data = await requete_stem_api(
+        methode,
+        route,
+        payload,
+        token
+    )
+
+    if status >= 400:
+
+        raise HTTPException(
+            status_code=502,
+            detail="Une erreur est survenue sur STEM AI."
+        )
+
+    if not isinstance(data, dict):
+
+        raise HTTPException(
+            status_code=502,
+            detail="Réponse STEM AI invalide."
+        )
+
+    return data
+
+
 # ==========================================================
-# 12. AFFICHAGE DE L'INTERFACE PRINCIPALE
+# 11. OUTILS DE RÉPONSE API
 # ==========================================================
 
-def afficher_interface_assistant(request: Request):
+def extraire_valeur(data, *cles):
 
-    obtenir_identite_web(request)
+    if not isinstance(data, dict):
+        return None
 
-    fichier_index = TEMPLATES_DIR / "index.html"
+    for cle in cles:
 
-    if not fichier_index.is_file():
+        valeur = data.get(cle)
+
+        if valeur is not None:
+            return valeur
+
+    contenu = data.get("data")
+
+    if isinstance(contenu, dict):
+
+        for cle in cles:
+
+            valeur = contenu.get(cle)
+
+            if valeur is not None:
+                return valeur
+
+    return None
+
+
+def extraire_message_erreur(data):
+
+    if not isinstance(data, dict):
+        return "Une erreur est survenue."
+
+    return str(
+        data.get("detail")
+        or data.get("message")
+        or data.get("error")
+        or "Une erreur est survenue."
+    )
+
+
+# ==========================================================
+# 12. GESTION DES SESSIONS WEB
+# ==========================================================
+
+def enregistrer_session_web(request, token, user):
+
+    session_id = secrets.token_urlsafe(40)
+
+    maintenant = time.time()
+
+    with WEB_SESSIONS_LOCK:
+
+        nettoyer_sessions_expirees()
+
+        WEB_SESSIONS[session_id] = {
+            "token": token,
+            "user": user,
+            "created_at": maintenant,
+            "expires_at": maintenant + WEB_SESSION_TTL
+        }
+
+    request.session.clear()
+    request.session["session_id"] = session_id
+
+
+def obtenir_session_web(request):
+
+    session_id = request.session.get("session_id")
+
+    if not session_id:
+        return None
+
+    maintenant = time.time()
+
+    with WEB_SESSIONS_LOCK:
+
+        session = WEB_SESSIONS.get(session_id)
+
+        if not session:
+            return None
+
+        if session.get("expires_at", 0) <= maintenant:
+
+            WEB_SESSIONS.pop(session_id, None)
+
+            request.session.clear()
+
+            return None
+
+        return dict(session)
+
+
+def supprimer_session_web(request):
+
+    session_id = request.session.get("session_id")
+
+    if session_id:
+
+        with WEB_SESSIONS_LOCK:
+            WEB_SESSIONS.pop(session_id, None)
+
+    request.session.clear()
+
+
+# ==========================================================
+# 13. VÉRIFICATION DE L'UTILISATEUR CONNECTÉ
+# ==========================================================
+
+async def obtenir_utilisateur_connecte(request):
+
+    session = obtenir_session_web(request)
+
+    if not session:
+        return None
+
+    status, result = await requete_stem_api(
+        "GET",
+        "/auth/me",
+        token=session["token"]
+    )
+
+    # Le jeton est réellement invalide ou expiré.
+    if status in (401, 403):
+
+        supprimer_session_web(request)
+
+        return None
+
+    # Une erreur serveur temporaire ne doit pas
+    # supprimer la session de l'utilisateur.
+    if status >= 500:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Le service d'authentification est temporairement indisponible."
+        )
+
+    if status != 200:
+
+        raise HTTPException(
+            status_code=502,
+            detail="Impossible de vérifier la session."
+        )
+
+    user = extraire_valeur(
+        result,
+        "user",
+        "account"
+    )
+
+    if not isinstance(user, dict):
+        user = result
+
+    if not isinstance(user, dict):
+
+        raise HTTPException(
+            status_code=502,
+            detail="Informations utilisateur invalides."
+        )
+
+    session_id = request.session.get("session_id")
+
+    with WEB_SESSIONS_LOCK:
+
+        if session_id in WEB_SESSIONS:
+            WEB_SESSIONS[session_id]["user"] = user
+
+    return user
+
+
+# ==========================================================
+# 14. AFFICHAGE DES PAGES HTML
+# ==========================================================
+
+def afficher_page(
+    request,
+    fichier,
+    contexte=None
+):
+
+    chemin = TEMPLATES_DIR / fichier
+
+    if not chemin.is_file():
 
         raise HTTPException(
             status_code=500,
-            detail=(
-                "Le fichier templates/index.html "
-                "est introuvable."
-            )
+            detail="Une page de la plateforme est indisponible."
         )
+
+    contexte = dict(contexte or {})
+
+    contexte.update({
+        "request": request,
+        "platform_name": "STEM AI",
+        "platform_version": PLATFORM_VERSION,
+        "creator": CREATOR_NAME
+    })
 
     return templates.TemplateResponse(
         request=request,
-        name="index.html",
-        context={
-            "platform_name": "STEM AI",
-            "platform_version": PLATFORM_VERSION
-        }
+        name=fichier,
+        context=contexte
     )
 
 
 # ==========================================================
-# 13. ACCUEIL PRINCIPAL
+# 15. ACCUEIL ET CONNEXION
 # ==========================================================
 
-@app.get(
-    "/",
-    response_class=HTMLResponse
-)
-async def home(request: Request):
+@app.get("/", response_class=HTMLResponse)
+@app.get("/login", response_class=HTMLResponse)
+async def login_page(
+    request: Request,
+    error: Optional[str] = None,
+    message: Optional[str] = None
+):
 
-    return afficher_interface_assistant(request)
+    user = await obtenir_utilisateur_connecte(request)
+
+    if user:
+        return RedirectResponse(
+            "/platform",
+            status_code=303
+        )
+
+    return afficher_page(
+        request,
+        "login.html",
+        {
+            "error": error,
+            "message": message
+        }
+    )
+
+
+@app.post("/login")
+async def login_action(
+    request: Request,
+    email: str = Form(...),
+    password: str = Form(...)
+):
+
+    email = email.strip().lower()
+
+    if not email or not password:
+
+        return RedirectResponse(
+            "/login?error=" + quote("Informations manquantes."),
+            status_code=303
+        )
+
+    status, result = await requete_stem_api(
+        "POST",
+        "/auth/login",
+        {
+            "email": email,
+            "password": password
+        }
+    )
+
+    if status >= 400:
+
+        return RedirectResponse(
+            "/login?error=" + quote(
+                "E-mail ou mot de passe incorrect."
+            ),
+            status_code=303
+        )
+
+    token = extraire_valeur(
+        result,
+        "access_token",
+        "token"
+    )
+
+    user = extraire_valeur(
+        result,
+        "user",
+        "account"
+    )
+
+    if not token:
+
+        logger.error("Jeton absent dans la réponse de connexion.")
+
+        return RedirectResponse(
+            "/login?error=" + quote(
+                "Impossible de créer la session."
+            ),
+            status_code=303
+        )
+
+    if not isinstance(user, dict):
+        user = {}
+
+    enregistrer_session_web(
+        request,
+        token,
+        user
+    )
+
+    return RedirectResponse(
+        "/platform",
+        status_code=303
+    )
 
 
 # ==========================================================
-# 14. ACCÈS ALTERNATIF À L'ASSISTANT
+# 16. INSCRIPTION
 # ==========================================================
 
-@app.get(
-    "/platform",
-    response_class=HTMLResponse
-)
+@app.get("/register", response_class=HTMLResponse)
+async def register_page(
+    request: Request,
+    error: Optional[str] = None
+):
+
+    user = await obtenir_utilisateur_connecte(request)
+
+    if user:
+        return RedirectResponse(
+            "/platform",
+            status_code=303
+        )
+
+    return afficher_page(
+        request,
+        "register.html",
+        {"error": error}
+    )
+
+
+@app.post("/register")
+async def register_action(
+    request: Request,
+    name: str = Form(...),
+    email: str = Form(...),
+    password: str = Form(...),
+    confirm_password: str = Form(...)
+):
+
+    name = name.strip()
+    email = email.strip().lower()
+
+    if not name or not email or not password:
+
+        return RedirectResponse(
+            "/register?error=" + quote(
+                "Tous les champs sont obligatoires."
+            ),
+            status_code=303
+        )
+
+    if len(name) < 2 or len(name) > 100:
+
+        return RedirectResponse(
+            "/register?error=" + quote(
+                "Le nom doit contenir entre 2 et 100 caractères."
+            ),
+            status_code=303
+        )
+
+    if len(password) < 10 or len(password) > 128:
+
+        return RedirectResponse(
+            "/register?error=" + quote(
+                "Le mot de passe doit contenir entre 10 et 128 caractères."
+            ),
+            status_code=303
+        )
+
+    if password != confirm_password:
+
+        return RedirectResponse(
+            "/register?error=" + quote(
+                "Les mots de passe ne correspondent pas."
+            ),
+            status_code=303
+        )
+
+    status, result = await requete_stem_api(
+        "POST",
+        "/auth/register",
+        {
+            "name": name,
+            "email": email,
+            "password": password
+        }
+    )
+
+    if status >= 400:
+
+        erreur = extraire_message_erreur(result)
+
+        return RedirectResponse(
+            "/register?error=" + quote(erreur),
+            status_code=303
+        )
+
+    # Connexion automatique après inscription.
+    login_status, login_result = await requete_stem_api(
+        "POST",
+        "/auth/login",
+        {
+            "email": email,
+            "password": password
+        }
+    )
+
+    if login_status >= 400:
+
+        return RedirectResponse(
+            "/login?message=" + quote(
+                "Compte créé. Connectez-vous maintenant."
+            ),
+            status_code=303
+        )
+
+    token = extraire_valeur(
+        login_result,
+        "access_token",
+        "token"
+    )
+
+    user = extraire_valeur(
+        login_result,
+        "user",
+        "account"
+    )
+
+    if not token:
+
+        return RedirectResponse(
+            "/login?message=" + quote(
+                "Compte créé. Connectez-vous maintenant."
+            ),
+            status_code=303
+        )
+
+    if not isinstance(user, dict):
+        user = {}
+
+    enregistrer_session_web(
+        request,
+        token,
+        user
+    )
+
+    return RedirectResponse(
+        "/platform",
+        status_code=303
+    )
+
+
+# ==========================================================
+# 17. DÉCONNEXION
+# ==========================================================
+
+async def effectuer_deconnexion(request: Request):
+
+    session = obtenir_session_web(request)
+
+    if session:
+
+        try:
+
+            await requete_stem_api(
+                "POST",
+                "/auth/logout",
+                token=session["token"]
+            )
+
+        except HTTPException:
+            logger.warning("Déconnexion API non confirmée.")
+
+    supprimer_session_web(request)
+
+    return RedirectResponse(
+        "/login?message=" + quote(
+            "Vous êtes déconnecté."
+        ),
+        status_code=303
+    )
+
+
+@app.get("/logout")
+async def logout(request: Request):
+    return await effectuer_deconnexion(request)
+
+
+@app.post("/logout")
+async def logout_post(request: Request):
+    return await effectuer_deconnexion(request)
+
+
+# ==========================================================
+# 18. ESPACE DE DISCUSSION PROTÉGÉ
+# ==========================================================
+
+@app.get("/platform", response_class=HTMLResponse)
 async def platform(request: Request):
 
-    return afficher_interface_assistant(request)
+    user = await obtenir_utilisateur_connecte(request)
 
+    if not user:
 
-# ==========================================================
-# 15. PAGE DE DESCRIPTION
-# ==========================================================
-
-@app.get(
-    "/description",
-    response_class=HTMLResponse
-)
-async def description(request: Request):
-
-    obtenir_identite_web(request)
-
-    fichier_description = (
-        TEMPLATES_DIR / "description.html"
-    )
-
-    if not fichier_description.is_file():
-
-        raise HTTPException(
-            status_code=404,
-            detail=(
-                "Le fichier templates/description.html "
-                "est introuvable."
-            )
+        return RedirectResponse(
+            "/login",
+            status_code=303
         )
 
-    return templates.TemplateResponse(
-        request=request,
-        name="description.html",
-        context={
-            "platform_name": "STEM AI",
-            "platform_version": PLATFORM_VERSION
+    return afficher_page(
+        request,
+        "index.html",
+        {
+            "user": user,
+            "user_name": (
+                user.get("name")
+                or user.get("display_name")
+                or "Utilisateur"
+            ),
+            "user_email": user.get("email", "")
         }
     )
 
 
 # ==========================================================
-# 16. INFORMATIONS DE LA PLATEFORME
+# 19. PAGE DE DÉCOUVERTE
+# ==========================================================
+
+@app.get("/discover", response_class=HTMLResponse)
+@app.get("/description", response_class=HTMLResponse)
+async def discover(request: Request):
+
+    user = await obtenir_utilisateur_connecte(request)
+
+    return afficher_page(
+        request,
+        "description.html",
+        {"user": user}
+    )
+
+
+# ==========================================================
+# 20. CHAT AUTHENTIFIÉ
+# ==========================================================
+
+@app.post("/web/chat")
+async def web_chat(
+    data: ChatRequest,
+    request: Request
+):
+
+    message = data.message.strip()
+
+    if not message:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Message vide."
+        )
+
+    session = obtenir_session_web(request)
+
+    if not session:
+
+        raise HTTPException(
+            status_code=401,
+            detail="Connexion nécessaire."
+        )
+
+    result = await appeler_stem_api(
+        "POST",
+        "/app/chat",
+        {
+            "message": message
+        },
+        token=session["token"]
+    )
+
+    answer = extraire_valeur(
+        result,
+        "response",
+        "answer",
+        "reply"
+    )
+
+    if not answer:
+
+        logger.error("Réponse de chat non reconnue.")
+
+        raise HTTPException(
+            status_code=502,
+            detail="Réponse STEM AI non reconnue."
+        )
+
+    return {
+        "status": "success",
+        "service": "STEM AI",
+        "answer": answer,
+        "response": answer,
+        "conversation_id": data.conversation_id
+    }
+
+
+# ==========================================================
+# 21. INFORMATIONS DE LA PLATEFORME
 # ==========================================================
 
 @app.get("/platform/info")
@@ -462,16 +974,16 @@ async def platform_info():
         "brain_version": BRAIN_VERSION,
         "database_version": DATABASE_VERSION,
         "api_version": API_VERSION,
-        "api_url": API_URL,
         "api_configured": bool(API_KEY),
         "architecture": "CENTRALIZED",
-        "database": "CENTRAL POSTGRESQL",
-        "ai": "CENTRAL STEM BRAIN"
+        "database": "CENTRAL DATABASE",
+        "ai": "CENTRAL STEM BRAIN",
+        "creator": CREATOR_NAME
     }
 
 
 # ==========================================================
-# 17. ÉTAT DU SERVEUR
+# 22. ÉTAT DU SERVEUR
 # ==========================================================
 
 @app.get("/health")
@@ -503,132 +1015,18 @@ async def health():
             "central_api": result
         }
 
-    except HTTPException as erreur:
+    except HTTPException:
 
         return {
             "status": "degraded",
             "app": PLATFORM_NAME,
             "platform_version": PLATFORM_VERSION,
-            "api_error": erreur.detail
+            "api": "unavailable"
         }
 
 
 # ==========================================================
-# 18. CHAT WEB
-# ==========================================================
-
-@app.post("/web/chat")
-async def web_chat(
-    data: ChatRequest,
-    request: Request
-):
-
-    message = data.message.strip()
-
-    if not message:
-
-        raise HTTPException(
-            status_code=400,
-            detail="Message vide."
-        )
-
-    if len(message) > 12000:
-
-        raise HTTPException(
-            status_code=413,
-            detail="Message trop long."
-        )
-
-    identity = obtenir_identite_web(request)
-
-    payload = {
-        "whatsapp_id": identity["whatsapp_id"],
-        "nom": identity["nom"],
-        "message": message
-    }
-
-    try:
-
-        result = await appeler_stem_api(
-            "POST",
-            "/chat",
-            payload
-        )
-
-        if not isinstance(result, dict):
-
-            raise HTTPException(
-                status_code=502,
-                detail="Réponse STEM API invalide."
-            )
-
-        answer = (
-            result.get("response")
-            or result.get("answer")
-            or result.get("reply")
-        )
-
-        if not answer and isinstance(
-            result.get("data"), dict
-        ):
-
-            data_result = result["data"]
-
-            answer = (
-                data_result.get("response")
-                or data_result.get("answer")
-                or data_result.get("reply")
-            )
-
-        if not answer:
-
-            logger.error(
-                "Format de réponse STEM API non reconnu : %s",
-                result
-            )
-
-            raise HTTPException(
-                status_code=502,
-                detail="Réponse STEM API non reconnue."
-            )
-
-        return {
-            "status": "success",
-            "service": result.get(
-                "service",
-                "STEM AI"
-            ),
-            "user": result.get(
-                "user",
-                identity["nom"]
-            ),
-            "answer": answer,
-            "response": answer,
-            "conversation_id": (
-                result.get("conversation_id")
-                or data.conversation_id
-            )
-        }
-
-    except HTTPException:
-        raise
-
-    except Exception:
-
-        logger.exception(
-            "Erreur pendant le chat web."
-        )
-
-        raise HTTPException(
-            status_code=500,
-            detail=(
-                "STEM AI rencontre un problème technique."
-            )
-        )
-
-
-# ==========================================================
-# 19. DÉMARRAGE LOCAL
+# 23. DÉMARRAGE LOCAL
 # ==========================================================
 
 if __name__ == "__main__":
