@@ -15,7 +15,7 @@
 
 const STEM_CONFIG = {
     appName: "STEM AI",
-    version: "2.2.0",
+    version: "2.3.0",
     chatEndpoint: "/web/chat",
     infoEndpoint: "/platform/info",
     maxMessageLength: 12000,
@@ -43,6 +43,10 @@ const elements = {
     academyBtn: document.getElementById("academyBtn"),
     shareBtn: document.getElementById("shareBtn"),
     attachBtn: document.getElementById("attachBtn"),
+    photoBtn: document.getElementById("photoBtn"),
+    attachmentInput: document.getElementById("attachmentInput"),
+    photoInput: document.getElementById("photoInput"),
+    attachmentPreview: document.getElementById("attachmentPreview"),
 
     conversationHistory: document.getElementById(
         "conversationHistory"
@@ -78,6 +82,11 @@ const state = {
 
     recognition: null,
     voiceActive: false,
+    mediaRecorder: null,
+    voiceStream: null,
+    audioChunks: [],
+    selectedFile: null,
+    discardRecording: false,
 
     abortController: null,
     requestNumber: 0,
@@ -292,14 +301,19 @@ function closeSidebar() {
 
 function initializeAdditionalButtons() {
 
-    elements.attachBtn?.addEventListener(
-        "click",
-        () => {
-            showNotification(
-                "L'envoi de fichiers nécessite une intégration avec le serveur."
-            );
-        }
-    );
+    elements.attachBtn?.addEventListener("click", () => elements.attachmentInput?.click());
+    elements.photoBtn?.addEventListener("click", () => elements.photoInput?.click());
+
+    elements.attachmentInput?.addEventListener("change", event => {
+        const file = event.target.files?.[0];
+        if (file) selectAttachment(file);
+        event.target.value = "";
+    });
+    elements.photoInput?.addEventListener("change", event => {
+        const file = event.target.files?.[0];
+        if (file) selectAttachment(file);
+        event.target.value = "";
+    });
 
     elements.shareBtn?.addEventListener(
         "click",
@@ -414,6 +428,8 @@ function newConversation() {
     cancelCurrentRequest();
 
     stopVoiceRecognition();
+    state.selectedFile = null;
+    renderAttachmentPreview();
 
     state.messages = [];
     state.conversationId = null;
@@ -654,8 +670,9 @@ async function sendMessage() {
     if (!input) return;
 
     const message = input.value.trim();
+    const selectedFile = state.selectedFile;
 
-    if (!message) return;
+    if (!message && !selectedFile) return;
 
     if (message.length > STEM_CONFIG.maxMessageLength) {
 
@@ -674,11 +691,16 @@ async function sendMessage() {
         elements.welcomeScreen.style.display = "none";
     }
 
-    addMessage("user", message);
+    const visibleUserMessage = [
+        selectedFile ? `📎 ${selectedFile.name}` : "",
+        message
+    ].filter(Boolean).join("\n");
+
+    addMessage("user", visibleUserMessage);
 
     state.messages.push({
         role: "user",
-        content: message
+        content: visibleUserMessage
     });
 
     saveConversation();
@@ -698,25 +720,34 @@ async function sendMessage() {
 
     try {
 
-        const response = await fetch(
-            STEM_CONFIG.chatEndpoint,
-            {
-                method: "POST",
+        let endpoint = STEM_CONFIG.chatEndpoint;
+        let requestOptions;
 
+        if (selectedFile) {
+            const formData = new FormData();
+            formData.append("file", selectedFile, selectedFile.name || "fichier");
+            formData.append("message", message || "Analyse ce fichier et explique son contenu.");
+            endpoint = "/web/analyze";
+            requestOptions = {
+                method: "POST",
+                credentials: "same-origin",
+                signal: controller.signal,
+                body: formData
+            };
+        } else {
+            requestOptions = {
+                method: "POST",
                 headers: {
                     "Content-Type": "application/json",
                     "Accept": "application/json"
                 },
-
                 credentials: "same-origin",
                 signal: controller.signal,
+                body: JSON.stringify({ message, conversation_id: state.conversationId })
+            };
+        }
 
-                body: JSON.stringify({
-                    message: message,
-                    conversation_id: state.conversationId
-                })
-            }
-        );
+        const response = await fetch(endpoint, requestOptions);
 
         const data = await response.json().catch(
             () => ({})
@@ -760,6 +791,11 @@ async function sendMessage() {
         }
 
         addMessage("assistant", answer);
+
+        if (selectedFile) {
+            state.selectedFile = null;
+            renderAttachmentPreview();
+        }
 
         state.messages.push({
             role: "assistant",
@@ -960,131 +996,191 @@ function printAcademyCertificate(){
 function escapeCertificate(value){return String(value||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 
 /* ==========================================================
-   15. RECONNAISSANCE VOCALE
+   15. ENREGISTREMENT VOCAL ET TRANSCRIPTION IA
    ========================================================== */
 
 function initializeVoiceRecognition() {
+    elements.voiceBtn?.addEventListener("click", toggleVoiceRecording);
+}
 
-    const SpeechRecognition =
-        window.SpeechRecognition ||
-        window.webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
-
-        elements.voiceBtn?.addEventListener(
-            "click",
-            () => {
-                showNotification(
-                    "La reconnaissance vocale n'est pas prise en charge par ce navigateur.",
-                    "error"
-                );
-            }
-        );
-
+async function toggleVoiceRecording() {
+    if (state.mediaRecorder && state.mediaRecorder.state === "recording") {
+        state.mediaRecorder.stop();
         return;
     }
 
-    state.recognition = new SpeechRecognition();
-
-    state.recognition.lang = "fr-FR";
-    state.recognition.continuous = false;
-    state.recognition.interimResults = false;
-
-    state.recognition.onstart = () => {
-
-        state.voiceActive = true;
-
-        elements.voiceBtn?.classList.add("recording");
-    };
-
-    state.recognition.onresult = event => {
-
-        const transcript =
-            event.results[0][0].transcript;
-
-        if (!elements.messageInput) return;
-
-        const current = elements.messageInput.value.trim();
-
-        elements.messageInput.value = current
-            ? current + " " + transcript
-            : transcript;
-
-        autoResizeTextarea();
-
-        elements.messageInput.focus();
-    };
-
-    state.recognition.onerror = event => {
-
-        console.error("VOICE ERROR:", event.error);
-
-        if (event.error !== "aborted") {
-
-            showNotification(
-                "Erreur pendant la reconnaissance vocale.",
-                "error"
-            );
-        }
-    };
-
-    state.recognition.onend = () => {
-
-        state.voiceActive = false;
-
-        elements.voiceBtn?.classList.remove("recording");
-    };
-
-    elements.voiceBtn?.addEventListener(
-        "click",
-        toggleVoiceRecognition
-    );
-}
-
-
-function toggleVoiceRecognition() {
-
-    if (!state.recognition) return;
-
-    if (state.voiceActive) {
-
-        stopVoiceRecognition();
-
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+        initializeSpeechRecognitionFallback();
         return;
     }
 
     try {
+        state.discardRecording = false;
+        state.voiceStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
+        state.audioChunks = [];
 
-        state.recognition.start();
+        const preferred = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+        const mimeType = preferred.find(type => MediaRecorder.isTypeSupported(type));
+        state.mediaRecorder = new MediaRecorder(
+            state.voiceStream,
+            mimeType ? { mimeType } : undefined
+        );
 
+        state.mediaRecorder.ondataavailable = event => {
+            if (event.data?.size) state.audioChunks.push(event.data);
+        };
+
+        state.mediaRecorder.onerror = event => {
+            console.error("MEDIA RECORDER ERROR:", event.error);
+            showNotification("L'enregistrement vocal a rencontré une erreur.", "error");
+            cleanupVoiceStream();
+        };
+
+        state.mediaRecorder.onstop = async () => {
+            const blob = new Blob(state.audioChunks, {
+                type: state.mediaRecorder?.mimeType || "audio/webm"
+            });
+            const discard = state.discardRecording;
+            cleanupVoiceStream();
+            state.discardRecording = false;
+            if (discard) return;
+            if (!blob.size) {
+                showNotification("Aucun son n'a été enregistré.", "error");
+                return;
+            }
+            const extension = blob.type.includes("mp4") ? "m4a" : "webm";
+            const audioFile = new File([blob], `message-vocal.${extension}`, { type: blob.type });
+            state.selectedFile = audioFile;
+            if (elements.messageInput && !elements.messageInput.value.trim()) {
+                elements.messageInput.value = "Transcris cet enregistrement, résume son contenu et réponds aux éventuelles questions qu'il contient.";
+            }
+            renderAttachmentPreview();
+            await sendMessage();
+        };
+
+        state.mediaRecorder.start(250);
+        state.voiceActive = true;
+        elements.voiceBtn?.classList.add("recording");
+        elements.voiceBtn?.setAttribute("aria-label", "Arrêter l'enregistrement vocal");
+        elements.voiceBtn?.setAttribute("title", "Arrêter l'enregistrement");
+        showNotification("Enregistrement en cours. Appuyez de nouveau pour terminer.");
     } catch (error) {
-
         console.error("VOICE START ERROR:", error);
-
         showNotification(
-            "Impossible de démarrer la reconnaissance vocale.",
+            error.name === "NotAllowedError"
+                ? "Autorisez l'accès au microphone pour enregistrer votre voix."
+                : "Impossible de démarrer le microphone. Vérifiez la connexion sécurisée et les permissions.",
             "error"
         );
+        cleanupVoiceStream();
     }
 }
 
+function initializeSpeechRecognitionFallback() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+        showNotification("L'enregistrement vocal n'est pas pris en charge par ce navigateur.", "error");
+        return;
+    }
+    if (!state.recognition) {
+        state.recognition = new SpeechRecognition();
+        state.recognition.lang = "fr-FR";
+        state.recognition.continuous = true;
+        state.recognition.interimResults = true;
+        state.recognition.onresult = event => {
+            let finalText = "";
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+                if (event.results[i].isFinal) finalText += event.results[i][0].transcript + " ";
+            }
+            if (finalText && elements.messageInput) {
+                elements.messageInput.value = `${elements.messageInput.value} ${finalText}`.trim();
+                autoResizeTextarea();
+            }
+        };
+        state.recognition.onerror = event => {
+            if (event.error !== "aborted") showNotification("Erreur de reconnaissance vocale.", "error");
+        };
+        state.recognition.onend = () => {
+            state.voiceActive = false;
+            elements.voiceBtn?.classList.remove("recording");
+        };
+    }
+    try {
+        if (state.voiceActive) {
+            state.recognition.stop();
+        } else {
+            state.recognition.start();
+            state.voiceActive = true;
+            elements.voiceBtn?.classList.add("recording");
+        }
+    } catch (error) {
+        console.warn("SPEECH RECOGNITION ERROR:", error);
+    }
+}
+
+function cleanupVoiceStream() {
+    state.voiceActive = false;
+    state.voiceStream?.getTracks().forEach(track => track.stop());
+    state.voiceStream = null;
+    state.mediaRecorder = null;
+    state.audioChunks = [];
+    elements.voiceBtn?.classList.remove("recording");
+    elements.voiceBtn?.setAttribute("aria-label", "Enregistrer un message vocal");
+    elements.voiceBtn?.setAttribute("title", "Enregistrer un message vocal");
+}
 
 function stopVoiceRecognition() {
-
-    if (!state.recognition || !state.voiceActive) return;
-
-    try {
-
-        state.recognition.stop();
-
-    } catch (error) {
-
-        console.warn("VOICE STOP ERROR:", error);
+    const wasRecording = state.mediaRecorder?.state === "recording";
+    if (wasRecording) {
+        state.discardRecording = true;
+        try { state.mediaRecorder.stop(); } catch (error) { console.warn("RECORDER CANCEL ERROR:", error); }
     }
-
+    if (state.recognition && state.voiceActive) {
+        try { state.recognition.stop(); } catch (error) { console.warn("VOICE STOP ERROR:", error); }
+    }
+    if (!wasRecording) cleanupVoiceStream();
     state.voiceActive = false;
-
     elements.voiceBtn?.classList.remove("recording");
+}
+
+function selectAttachment(file) {
+    const allowed = ["image/jpeg", "image/png", "image/webp", "application/pdf", "text/plain", "text/csv"];
+    const mime = (file.type || "").toLowerCase();
+    if (!allowed.includes(mime)) {
+        showNotification("Format non pris en charge. Choisissez une image, un PDF, un fichier TXT ou CSV.", "error");
+        return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+        showNotification("Le fichier dépasse la limite de 15 Mo.", "error");
+        return;
+    }
+    state.selectedFile = file;
+    renderAttachmentPreview();
+}
+
+function renderAttachmentPreview() {
+    const host = elements.attachmentPreview;
+    if (!host) return;
+    host.replaceChildren();
+    if (!state.selectedFile) {
+        host.hidden = true;
+        return;
+    }
+    host.hidden = false;
+    const label = document.createElement("span");
+    label.textContent = `📎 ${state.selectedFile.name} · ${(state.selectedFile.size / 1024 / 1024).toFixed(2)} Mo`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "attachment-remove";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", "Retirer le fichier");
+    remove.addEventListener("click", () => {
+        state.selectedFile = null;
+        renderAttachmentPreview();
+    });
+    host.append(label, remove);
 }
 
 
