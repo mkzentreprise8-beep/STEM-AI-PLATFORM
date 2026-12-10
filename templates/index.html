@@ -291,6 +291,30 @@
 
                     <div class="composer-tools">
 
+                        <label class="language-control" title="Langue de conversation">
+                            <span>Langue</span>
+                            <select id="conversationLanguage" aria-label="Langue de conversation">
+                                <option value="fr-FR">Français</option>
+                                <option value="en-US">English</option>
+                                <option value="es-ES">Español</option>
+                                <option value="sw-KE">Kiswahili</option>
+                                <option value="ln-CD">Lingála</option>
+                                <option value="pt-PT">Português</option>
+                                <option value="de-DE">Deutsch</option>
+                                <option value="it-IT">Italiano</option>
+                                <option value="ar-SA">العربية</option>
+                                <option value="zh-CN">中文</option>
+                            </select>
+                        </label>
+
+                        <button type="button" class="composer-tool speak-toggle" id="speakToggle" aria-pressed="false" title="Lire les réponses à voix haute" aria-label="Activer la lecture vocale">
+                            <span aria-hidden="true">🔊</span>
+                        </button>
+
+                        <button type="button" class="live-mode-button" id="liveModeBtn">
+                            <span aria-hidden="true">◉</span> Mode Live
+                        </button>
+
                         <!-- PIÈCES JOINTES -->
 
                         <button
@@ -307,13 +331,13 @@
                             type="file"
                             id="attachmentInput"
                             class="visually-hidden-input"
-                            accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,text/csv"
+                            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,text/plain,text/csv,audio/webm,audio/ogg,audio/mp4,audio/mpeg,audio/wav,audio/aac,audio/flac,video/mp4,video/webm,video/quicktime"
                         >
                         <input
                             type="file"
                             id="photoInput"
                             class="visually-hidden-input"
-                            accept="image/jpeg,image/png,image/webp"
+                            accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
                             capture="environment"
                         >
 
@@ -355,6 +379,12 @@
                 <div id="attachmentPreview" class="attachment-preview" hidden></div>
 
             </form>
+
+            <div class="live-status" id="liveStatus" hidden>
+                <span class="live-pulse"></span>
+                <span id="liveStatusText">Mode Live prêt</span>
+                <button type="button" id="endLiveBtn">Terminer</button>
+            </div>
 
             <p class="composer-disclaimer">
                 STEM AI peut commettre des erreurs.
