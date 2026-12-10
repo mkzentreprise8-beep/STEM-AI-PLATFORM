@@ -1,27 +1,27 @@
-// STEM AI - Application JavaScript
-
-/* ==========================================================
-   STEM AI PLATFORM
-   APPLICATION JAVASCRIPT
-   VERSION 1.0.0
-   ========================================================== */
+// ==========================================================
+// STEM AI PLATFORM
+// APPLICATION JAVASCRIPT
+// VERSION 1.1.0
+// ==========================================================
 
 "use strict";
 
-/* ==========================================================
-   CONFIGURATION
-========================================================== */
+// ==========================================================
+// CONFIGURATION
+// ==========================================================
 
 const STEM_CONFIG = {
     appName: "STEM AI",
-    version: "1.0.0",
+    version: "1.1.0",
     chatEndpoint: "/web/chat",
-    maxMessageLength: 10000
+    maxMessageLength: 10000,
+    requestTimeout: 90000,
+    storagePrefix: "stem_"
 };
 
-/* ==========================================================
-   ELEMENTS HTML
-========================================================== */
+// ==========================================================
+// ELEMENTS HTML
+// ==========================================================
 
 const elements = {
     sidebar: document.getElementById("sidebar"),
@@ -56,23 +56,62 @@ const elements = {
     userAvatar: document.getElementById("userAvatar")
 };
 
-/* ==========================================================
-   ETAT DE L'APPLICATION
-========================================================== */
+// ==========================================================
+// ETAT DE L'APPLICATION
+// ==========================================================
 
 const state = {
     loading: false,
     currentView: "chat",
     messages: [],
     conversationId: null,
-    recognition: null
+    recognition: null,
+    abortController: null
 };
 
-/* ==========================================================
-   INITIALISATION
-========================================================== */
+// ==========================================================
+// OUTILS DE STOCKAGE
+// ==========================================================
 
-document.addEventListener("DOMContentLoaded", () => {
+function storageGet(key) {
+    try {
+        return localStorage.getItem(
+            STEM_CONFIG.storagePrefix + key
+        );
+    } catch (error) {
+        console.warn("STORAGE GET ERROR:", error);
+        return null;
+    }
+}
+
+function storageSet(key, value) {
+    try {
+        localStorage.setItem(
+            STEM_CONFIG.storagePrefix + key,
+            value
+        );
+    } catch (error) {
+        console.warn("STORAGE SET ERROR:", error);
+    }
+}
+
+function storageRemove(key) {
+    try {
+        localStorage.removeItem(
+            STEM_CONFIG.storagePrefix + key
+        );
+    } catch (error) {
+        console.warn("STORAGE REMOVE ERROR:", error);
+    }
+}
+
+// ==========================================================
+// INITIALISATION
+// ==========================================================
+
+document.addEventListener("DOMContentLoaded", initializeApp);
+
+function initializeApp() {
 
     initializeTheme();
     initializeNavigation();
@@ -80,53 +119,63 @@ document.addEventListener("DOMContentLoaded", () => {
     initializeVoiceRecognition();
     initializeUserProfile();
     initializeKeyboard();
+    restoreConversation();
+
+    checkConnection();
 
     console.log(
         `${STEM_CONFIG.appName} ${STEM_CONFIG.version} initialisé.`
     );
+}
 
-});
-
-/* ==========================================================
-   THEME
-========================================================== */
+// ==========================================================
+// THEME
+// ==========================================================
 
 function initializeTheme() {
 
-    const savedTheme = localStorage.getItem("stem_theme");
+    const savedTheme = storageGet("theme");
 
     if (savedTheme === "light") {
         document.body.classList.add("light-theme");
     }
 
-    elements.themeToggle?.addEventListener("click", toggleTheme);
-
+    elements.themeToggle?.addEventListener(
+        "click",
+        toggleTheme
+    );
 }
 
 function toggleTheme() {
 
     document.body.classList.toggle("light-theme");
 
-    const isLight = document.body.classList.contains("light-theme");
+    const isLight =
+        document.body.classList.contains("light-theme");
 
-    localStorage.setItem(
-        "stem_theme",
-        isLight ? "light" : "dark"
-    );
-
+    storageSet("theme", isLight ? "light" : "dark");
 }
 
-/* ==========================================================
-   NAVIGATION
-========================================================== */
+// ==========================================================
+// NAVIGATION
+// ==========================================================
 
 function initializeNavigation() {
 
-    elements.menuToggle?.addEventListener("click", openSidebar);
+    elements.menuToggle?.addEventListener(
+        "click",
+        openSidebar
+    );
 
-    elements.closeSidebar?.addEventListener("click", closeSidebar);
+    elements.closeSidebar?.addEventListener(
+        "click",
+        closeSidebar
+    );
 
-    elements.overlay?.addEventListener("click", closeSidebar);
+    elements.overlay?.addEventListener(
+        "click",
+        closeSidebar
+    );
 
     document.querySelectorAll(".sidebar-link").forEach(button => {
 
@@ -143,29 +192,24 @@ function initializeNavigation() {
             button.classList.add("active");
 
             closeSidebar();
-
         });
-
     });
 
     elements.upgradeBtn?.addEventListener("click", () => {
         navigateTo("subscription");
     });
-
 }
 
 function openSidebar() {
 
     elements.sidebar?.classList.add("open");
     elements.overlay?.classList.add("active");
-
 }
 
 function closeSidebar() {
 
     elements.sidebar?.classList.remove("open");
     elements.overlay?.classList.remove("active");
-
 }
 
 function navigateTo(view) {
@@ -181,81 +225,91 @@ function navigateTo(view) {
         settings: "Paramètres"
     };
 
-    elements.secondaryView.hidden = true;
-    elements.chatView.style.display = "none";
+    if (elements.secondaryView) {
+        elements.secondaryView.hidden = true;
+    }
+
+    if (elements.chatView) {
+        elements.chatView.style.display = "none";
+    }
 
     if (view === "chat") {
 
-        elements.chatView.style.display = "flex";
+        if (elements.chatView) {
+            elements.chatView.style.display = "flex";
+        }
 
-        return;
+    } else {
+
+        if (elements.secondaryView) {
+            elements.secondaryView.hidden = false;
+        }
+
+        if (elements.secondaryTitle) {
+            elements.secondaryTitle.textContent =
+                titles[view] || "STEM AI";
+        }
+
+        const descriptions = {
+            history: "Retrouvez ici vos conversations précédentes.",
+            memory: "Gérez les informations que STEM AI peut mémoriser.",
+            explore: "Découvrez les fonctionnalités et possibilités de STEM AI.",
+            subscription: "Consultez les formules FREE, PLUS, PREMIUM et PRO.",
+            settings: "Gérez les préférences de votre compte STEM AI."
+        };
+
+        if (elements.secondaryDescription) {
+            elements.secondaryDescription.textContent =
+                descriptions[view] || "Votre espace personnel STEM AI.";
+        }
     }
-
-    elements.secondaryView.hidden = false;
-
-    elements.secondaryTitle.textContent =
-        titles[view] || "STEM AI";
-
-    const descriptions = {
-        history: "Retrouvez ici vos conversations précédentes.",
-        memory: "Gérez les informations que STEM AI peut mémoriser.",
-        explore: "Découvrez les fonctionnalités et possibilités de STEM AI.",
-        subscription: "Consultez les formules FREE, PLUS, PREMIUM et PRO.",
-        settings: "Gérez les préférences de votre compte STEM AI."
-    };
-
-    elements.secondaryDescription.textContent =
-        descriptions[view] || "Votre espace personnel STEM AI.";
 
     const pageTitle = document.getElementById("pageTitle");
 
     if (pageTitle) {
         pageTitle.textContent = titles[view] || "STEM AI";
     }
-
 }
 
-/* ==========================================================
-   PROFIL UTILISATEUR
-========================================================== */
+// ==========================================================
+// PROFIL UTILISATEUR
+// ==========================================================
 
 function initializeUserProfile() {
 
-    const savedName = localStorage.getItem("stem_user_name");
+    const savedName = storageGet("user_name");
+    const savedEmail = storageGet("user_email");
 
     if (savedName) {
-
-        elements.userName.textContent = savedName;
-
-        elements.userAvatar.textContent =
-            savedName.charAt(0).toUpperCase();
-
+        updateUserProfile(savedName, savedEmail);
     }
-
 }
 
 function updateUserProfile(name, email) {
 
-    if (name) {
+    if (name && elements.userName) {
 
         elements.userName.textContent = name;
 
-        elements.userAvatar.textContent =
-            name.charAt(0).toUpperCase();
+        if (elements.userAvatar) {
+            elements.userAvatar.textContent =
+                name.charAt(0).toUpperCase();
+        }
 
-        localStorage.setItem("stem_user_name", name);
-
+        storageSet("user_name", name);
     }
 
-    if (email) {
+    if (email && elements.userEmail) {
+
         elements.userEmail.textContent = email;
-    }
 
+        storageSet("user_email", email);
+    }
 }
 
-/* ==========================================================
-   INITIALISATION DU CHAT
-========================================================== */
+// ==========================================================
+// CHAT
+// ==========================================================
 
 function initializeChat() {
 
@@ -264,10 +318,12 @@ function initializeChat() {
         event.preventDefault();
 
         sendMessage();
-
     });
 
-    elements.newChatBtn?.addEventListener("click", newConversation);
+    elements.newChatBtn?.addEventListener(
+        "click",
+        newConversation
+    );
 
     document.querySelectorAll(".suggestion-card").forEach(button => {
 
@@ -275,60 +331,144 @@ function initializeChat() {
 
             const prompt = button.dataset.prompt;
 
-            if (!prompt) return;
+            if (!prompt || state.loading) return;
 
             elements.messageInput.value = prompt;
 
             sendMessage();
-
         });
-
     });
 
-    elements.messageInput?.addEventListener("input", autoResizeTextarea);
-
+    elements.messageInput?.addEventListener(
+        "input",
+        autoResizeTextarea
+    );
 }
 
 function autoResizeTextarea() {
 
     const textarea = elements.messageInput;
 
+    if (!textarea) return;
+
     textarea.style.height = "auto";
 
     textarea.style.height =
         Math.min(textarea.scrollHeight, 180) + "px";
-
 }
+
+// ==========================================================
+// NOUVELLE CONVERSATION
+// ==========================================================
 
 function newConversation() {
 
-    state.messages = [];
+    if (state.loading) {
+        state.abortController?.abort();
+    }
 
+    state.messages = [];
     state.conversationId = null;
 
-    elements.messagesContainer.innerHTML = "";
+    storageRemove("conversation_id");
+    storageRemove("conversation_messages");
 
-    elements.messagesContainer.style.display = "none";
+    if (elements.messagesContainer) {
+        elements.messagesContainer.innerHTML = "";
+        elements.messagesContainer.style.display = "none";
+    }
 
-    elements.welcomeScreen.style.display = "block";
+    if (elements.welcomeScreen) {
+        elements.welcomeScreen.style.display = "block";
+    }
 
-    elements.messageInput.value = "";
+    if (elements.messageInput) {
+        elements.messageInput.value = "";
+        elements.messageInput.focus();
+    }
 
-    elements.messageInput.focus();
+    setLoading(false);
 
     navigateTo("chat");
-
     closeSidebar();
-
 }
 
-/* ==========================================================
-   ENVOI D'UN MESSAGE
-========================================================== */
+// ==========================================================
+// SAUVEGARDE DE LA CONVERSATION
+// ==========================================================
+
+function saveConversation() {
+
+    if (state.conversationId !== null) {
+        storageSet(
+            "conversation_id",
+            String(state.conversationId)
+        );
+    }
+
+    storageSet(
+        "conversation_messages",
+        JSON.stringify(state.messages)
+    );
+}
+
+function restoreConversation() {
+
+    const savedId = storageGet("conversation_id");
+    const savedMessages = storageGet("conversation_messages");
+
+    if (savedId) {
+        state.conversationId = savedId;
+    }
+
+    if (!savedMessages) return;
+
+    try {
+
+        const messages = JSON.parse(savedMessages);
+
+        if (!Array.isArray(messages)) return;
+
+        state.messages = messages.filter(item =>
+            item &&
+            typeof item.content === "string" &&
+            ["user", "assistant"].includes(item.role)
+        );
+
+        if (state.messages.length === 0) return;
+
+        if (elements.welcomeScreen) {
+            elements.welcomeScreen.style.display = "none";
+        }
+
+        if (elements.messagesContainer) {
+
+            elements.messagesContainer.innerHTML = "";
+
+            elements.messagesContainer.style.display = "block";
+
+            state.messages.forEach(item => {
+                addMessage(item.role, item.content);
+            });
+        }
+
+    } catch (error) {
+
+        console.error("RESTORE CONVERSATION ERROR:", error);
+
+        state.messages = [];
+    }
+}
+
+// ==========================================================
+// ENVOI D'UN MESSAGE
+// ==========================================================
 
 async function sendMessage() {
 
     if (state.loading) return;
+
+    if (!elements.messageInput) return;
 
     const message = elements.messageInput.value.trim();
 
@@ -342,7 +482,6 @@ async function sendMessage() {
         );
 
         return;
-
     }
 
     elements.messageInput.value = "";
@@ -351,9 +490,13 @@ async function sendMessage() {
 
     navigateTo("chat");
 
-    elements.welcomeScreen.style.display = "none";
+    if (elements.welcomeScreen) {
+        elements.welcomeScreen.style.display = "none";
+    }
 
-    elements.messagesContainer.style.display = "block";
+    if (elements.messagesContainer) {
+        elements.messagesContainer.style.display = "block";
+    }
 
     addMessage("user", message);
 
@@ -362,30 +505,38 @@ async function sendMessage() {
         content: message
     });
 
+    saveConversation();
+
     setLoading(true);
+
+    state.abortController = new AbortController();
+
+    const timeout = window.setTimeout(() => {
+        state.abortController?.abort();
+    }, STEM_CONFIG.requestTimeout);
 
     try {
 
-        const response = await fetch(STEM_CONFIG.chatEndpoint, {
+        const response = await fetch(
+            STEM_CONFIG.chatEndpoint,
+            {
+                method: "POST",
 
-            method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Accept": "application/json"
+                },
 
-            headers: {
-                "Content-Type": "application/json",
-                "Accept": "application/json"
-            },
+                credentials: "same-origin",
 
-            credentials: "same-origin",
+                signal: state.abortController.signal,
 
-            body: JSON.stringify({
-
-                message: message,
-
-                conversation_id: state.conversationId
-
-            })
-
-        });
+                body: JSON.stringify({
+                    message: message,
+                    conversation_id: state.conversationId
+                })
+            }
+        );
 
         const data = await response.json().catch(() => ({}));
 
@@ -394,26 +545,27 @@ async function sendMessage() {
             throw new Error(
                 data.detail ||
                 data.message ||
-                "Impossible de contacter STEM AI."
+                `Erreur serveur HTTP ${response.status}`
             );
-
         }
 
         const answer =
             data.response ||
             data.answer ||
-            data.message ||
             data.reply;
 
-        if (!answer || typeof answer !== "string") {
-
+        if (
+            typeof answer !== "string" ||
+            !answer.trim()
+        ) {
             throw new Error(
                 "Le serveur n'a pas retourné de réponse valide."
             );
-
         }
 
-        if (data.conversation_id) {
+        if (data.conversation_id !== undefined &&
+            data.conversation_id !== null) {
+
             state.conversationId = data.conversation_id;
         }
 
@@ -424,31 +576,54 @@ async function sendMessage() {
             content: answer
         });
 
+        saveConversation();
+
+        setConnectionStatus(true);
+
     } catch (error) {
 
         console.error("STEM AI CHAT ERROR:", error);
 
-        addMessage(
-            "assistant",
-            "Je rencontre actuellement un problème de connexion au serveur STEM AI. Vérifiez que le service est disponible, puis réessayez.\n\nDétail : " +
-            error.message
-        );
+        let errorMessage;
+
+        if (error.name === "AbortError") {
+
+            errorMessage =
+                "La requête a expiré ou a été annulée. Réessayez.";
+
+        } else {
+
+            errorMessage =
+                error.message ||
+                "Une erreur de connexion est survenue.";
+        }
+
+        showNotification(errorMessage, "error");
+
+        // Le message utilisateur reste conservé.
+        // Aucune fausse réponse de l'IA n'est ajoutée.
+
+        setConnectionStatus(false);
 
     } finally {
 
+        window.clearTimeout(timeout);
+
+        state.abortController = null;
+
         setLoading(false);
 
-        elements.messageInput.focus();
-
+        elements.messageInput?.focus();
     }
-
 }
 
-/* ==========================================================
-   AFFICHAGE DES MESSAGES
-========================================================== */
+// ==========================================================
+// AFFICHAGE DES MESSAGES
+// ==========================================================
 
 function addMessage(role, content) {
+
+    if (!elements.messagesContainer) return;
 
     const message = document.createElement("div");
 
@@ -476,53 +651,48 @@ function addMessage(role, content) {
 
     text.className = "message-text";
 
-    // textContent protège contre l'injection HTML.
     text.textContent = content;
 
     contentBox.appendChild(roleLabel);
-
     contentBox.appendChild(text);
 
     message.appendChild(avatar);
-
     message.appendChild(contentBox);
 
     elements.messagesContainer.appendChild(message);
 
     elements.messagesContainer.scrollTop =
         elements.messagesContainer.scrollHeight;
-
 }
 
-/* ==========================================================
-   INDICATEUR DE GENERATION
-========================================================== */
+// ==========================================================
+// CHARGEMENT
+// ==========================================================
 
 function setLoading(loading) {
 
     state.loading = loading;
 
-    elements.sendBtn.disabled = loading;
-
-    elements.messageInput.disabled = loading;
-
-    elements.typingIndicator.hidden = !loading;
-
-    if (loading) {
-
-        elements.typingIndicator.style.display = "flex";
-
-    } else {
-
-        elements.typingIndicator.style.display = "none";
-
+    if (elements.sendBtn) {
+        elements.sendBtn.disabled = loading;
     }
 
+    if (elements.messageInput) {
+        elements.messageInput.disabled = loading;
+    }
+
+    if (elements.typingIndicator) {
+
+        elements.typingIndicator.hidden = !loading;
+
+        elements.typingIndicator.style.display =
+            loading ? "flex" : "none";
+    }
 }
 
-/* ==========================================================
-   SAISIE VOCALE
-========================================================== */
+// ==========================================================
+// RECONNAISSANCE VOCALE
+// ==========================================================
 
 function initializeVoiceRecognition() {
 
@@ -538,19 +708,15 @@ function initializeVoiceRecognition() {
                 "La saisie vocale n'est pas disponible sur ce navigateur.",
                 "error"
             );
-
         });
 
         return;
-
     }
 
     state.recognition = new SpeechRecognition();
 
     state.recognition.lang = "fr-FR";
-
     state.recognition.continuous = false;
-
     state.recognition.interimResults = false;
 
     state.recognition.onresult = event => {
@@ -558,13 +724,14 @@ function initializeVoiceRecognition() {
         const transcript =
             event.results[0][0].transcript;
 
+        if (!elements.messageInput) return;
+
         elements.messageInput.value =
             elements.messageInput.value
                 ? elements.messageInput.value + " " + transcript
                 : transcript;
 
         autoResizeTextarea();
-
     };
 
     state.recognition.onerror = event => {
@@ -575,7 +742,10 @@ function initializeVoiceRecognition() {
             "Erreur pendant la reconnaissance vocale.",
             "error"
         );
+    };
 
+    state.recognition.onend = () => {
+        elements.voiceBtn?.classList.remove("recording");
     };
 
     elements.voiceBtn?.addEventListener("click", () => {
@@ -584,6 +754,8 @@ function initializeVoiceRecognition() {
 
             state.recognition.start();
 
+            elements.voiceBtn.classList.add("recording");
+
             showNotification(
                 "Parlez maintenant...",
                 "success"
@@ -591,40 +763,42 @@ function initializeVoiceRecognition() {
 
         } catch (error) {
 
-            console.error(error);
+            console.error("VOICE START ERROR:", error);
 
+            showNotification(
+                "La reconnaissance vocale est déjà active.",
+                "error"
+            );
         }
-
     });
-
 }
 
-/* ==========================================================
-   CLAVIER
-========================================================== */
+// ==========================================================
+// CLAVIER
+// ==========================================================
 
 function initializeKeyboard() {
 
-    elements.messageInput?.addEventListener("keydown", event => {
+    elements.messageInput?.addEventListener(
+        "keydown",
+        event => {
 
-        if (
-            event.key === "Enter" &&
-            !event.shiftKey
-        ) {
+            if (
+                event.key === "Enter" &&
+                !event.shiftKey
+            ) {
 
-            event.preventDefault();
+                event.preventDefault();
 
-            sendMessage();
-
+                sendMessage();
+            }
         }
-
-    });
-
+    );
 }
 
-/* ==========================================================
-   NOTIFICATIONS
-========================================================== */
+// ==========================================================
+// NOTIFICATIONS
+// ==========================================================
 
 function showNotification(message, type = "success") {
 
@@ -652,16 +826,13 @@ function showNotification(message, type = "success") {
     document.body.appendChild(notification);
 
     window.setTimeout(() => {
-
         notification.remove();
-
     }, 3500);
-
 }
 
-/* ==========================================================
-   ETAT DE CONNEXION
-========================================================== */
+// ==========================================================
+// ETAT DE CONNEXION
+// ==========================================================
 
 function setConnectionStatus(connected) {
 
@@ -670,11 +841,40 @@ function setConnectionStatus(connected) {
     elements.connectionStatus.textContent =
         connected ? "Connecté" : "Hors connexion";
 
+    elements.connectionStatus.classList.toggle(
+        "connected",
+        connected
+    );
+
+    elements.connectionStatus.classList.toggle(
+        "disconnected",
+        !connected
+    );
 }
 
-/* ==========================================================
-   EXPORT DES FONCTIONS
-========================================================== */
+async function checkConnection() {
+
+    try {
+
+        const response = await fetch("/platform/info", {
+            method: "GET",
+            headers: {
+                "Accept": "application/json"
+            },
+            credentials: "same-origin"
+        });
+
+        setConnectionStatus(response.ok);
+
+    } catch (error) {
+
+        setConnectionStatus(false);
+    }
+}
+
+// ==========================================================
+// EXPORT PUBLIC
+// ==========================================================
 
 window.STEM_AI = {
 
@@ -688,9 +888,17 @@ window.STEM_AI = {
 
     setConnectionStatus,
 
+    sendMessage,
+
     getVersion() {
         return STEM_CONFIG.version;
-    }
+    },
 
+    getConversationId() {
+        return state.conversationId;
+    },
+
+    getMessages() {
+        return [...state.messages];
+    }
 };
-  
