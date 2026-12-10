@@ -383,3 +383,14 @@ Le serveur utilise maintenant automatiquement `frontend/templates` et
 `frontend/static` lorsque les dossiers racine historiques ne contiennent pas
 les ressources attendues. Les bases SQLite de production ne sont pas incluses
 et ne doivent pas être remplacées pendant le déploiement.
+
+
+## Version 0.9.0 — Fichiers, images et voix
+
+- Identité publique du créateur limitée à MKZ ENTREPRISE, avec réponse déterministe aux questions sur le créateur.
+- Import d'images, prise de photo depuis les appareils compatibles, analyse de PDF/TXT/CSV et analyse d'enregistrements audio.
+- Enregistrement vocal via MediaRecorder avec réduction de bruit/écho lorsque le navigateur le permet ; transcription et analyse réalisées par le cerveau Gemini.
+- Les fichiers sont transmis temporairement au serveur, avec authentification, liste de formats autorisés et limite de 15 Mo ; ils ne sont pas conservés comme fichiers téléchargeables.
+- Les conversations et résultats d'analyse restent liés au compte authentifié via le cerveau central.
+
+Formats pris en charge : JPEG, PNG, WEBP, GIF, PDF, TXT, CSV et audio WEBM/OGG/MP4/MP3/WAV. Les formats DOCX/XLSX/PPTX ne sont pas encore activés dans cette version.

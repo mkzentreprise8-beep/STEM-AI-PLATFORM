@@ -1,12 +1,12 @@
 
 # ==========================================================
 # STEM AI PLATFORM - DEPENDANCES
-# VERSION 1.1.0
+# VERSION 0.9.0
 #
 # Compatible avec :
-# WEB PLATFORM 0.7.1
-# CENTRAL API 1.5.0
-# CENTRAL BRAIN 2.4.2
+# WEB PLATFORM 0.9.0
+# CENTRAL API 1.6.0
+# CENTRAL BRAIN 2.5.0
 # DATABASE 2.4.0
 #
 # PYDROID 3 / RENDER

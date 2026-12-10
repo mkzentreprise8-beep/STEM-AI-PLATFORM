@@ -1,10 +1,10 @@
 
 # ==========================================================
 # STEM AI PLATFORM
-# VERSION 0.7.1
-# CENTRAL BRAIN 2.4.2
+# VERSION 0.9.0
+# CENTRAL BRAIN 2.5.0
 # DATABASE 2.4.0
-# API 1.5.0
+# API 1.6.0
 #
 # AUTHENTIFICATION WEB
 # LOGIN / REGISTER / LOGOUT
@@ -31,7 +31,9 @@ from fastapi import (
     FastAPI,
     Request,
     HTTPException,
-    Form
+    Form,
+    UploadFile,
+    File
 )
 
 from fastapi.responses import (
@@ -52,10 +54,10 @@ from pydantic import BaseModel, Field
 
 PLATFORM_NAME = "STEM AI PLATFORM"
 
-PLATFORM_VERSION = "0.8.0"
-BRAIN_VERSION = "2.4.2"
+PLATFORM_VERSION = "0.9.0"
+BRAIN_VERSION = "2.5.0"
 DATABASE_VERSION = "2.4.0"
-API_VERSION = "1.5.0"
+API_VERSION = "1.6.0"
 
 CREATOR_NAME = "MKZ ENTREPRISE"
 
@@ -970,6 +972,59 @@ async def web_chat(
         "response": answer,
         "conversation_id": data.conversation_id
     }
+
+
+@app.post("/web/analyze")
+async def web_analyze(
+    request: Request,
+    file: UploadFile = File(...),
+    message: str = Form("Analyse ce fichier et explique son contenu.")
+):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+
+    mime_type = (file.content_type or "application/octet-stream").lower().split(";")[0].strip()
+    allowed_types = {
+        "image/jpeg", "image/png", "image/webp",
+        "application/pdf", "text/plain", "text/csv",
+        "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav"
+    }
+    if mime_type not in allowed_types:
+        raise HTTPException(status_code=415, detail="Format non pris en charge. Utilisez une image, un PDF, un fichier TXT/CSV ou un enregistrement audio.")
+
+    contenu = await file.read(15 * 1024 * 1024 + 1)
+    if not contenu:
+        raise HTTPException(status_code=422, detail="Le fichier est vide.")
+    if len(contenu) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Le fichier dépasse la limite de 15 Mo.")
+
+    headers = obtenir_entetes_api(session["token"])
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(180.0), follow_redirects=False) as client:
+            response = await client.post(
+                f"{API_URL}/app/analyze",
+                headers={key: value for key, value in headers.items() if key.lower() != "content-type"},
+                data={"message": message},
+                files={"file": (file.filename or "fichier", contenu, mime_type)}
+            )
+        try:
+            result = response.json()
+        except ValueError:
+            result = {}
+        if response.status_code >= 400:
+            detail = result.get("detail") if isinstance(result, dict) else None
+            raise HTTPException(status_code=response.status_code, detail=detail or "L'analyse du fichier a échoué.")
+        answer = extraire_valeur(result, "response", "answer", "reply")
+        if not answer:
+            raise HTTPException(status_code=502, detail="Réponse d'analyse non reconnue.")
+        return {"status": "success", "service": "STEM AI", "answer": answer, "response": answer}
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="L'analyse a dépassé le délai autorisé.")
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Connexion au cerveau STEM AI impossible.")
+    finally:
+        await file.close()
 
 
 # ==========================================================
