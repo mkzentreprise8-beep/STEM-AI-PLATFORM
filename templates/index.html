@@ -1,3 +1,4 @@
+
 <!-- STEM AI - Interface Web -->
 
 <!DOCTYPE html>
@@ -11,7 +12,9 @@
 
     <title>STEM AI — Intelligence artificielle</title>
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <!-- FICHIER CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}">
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -245,8 +248,8 @@
 
 <div class="sidebar-overlay" id="sidebarOverlay"></div>
 
-<script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+<!-- FICHIER JAVASCRIPT -->
+<script src="{{ url_for('static', path='js/app.js') }}" defer></script>
 
 </body>
-              </html>
-              
+</html>
