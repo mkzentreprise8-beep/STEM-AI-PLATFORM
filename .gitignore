@@ -1,19 +1,46 @@
 
+# Secrets
 .env
 .env.*
 !.env.example
 
+# Python
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
 
+# Environnements virtuels
+.venv/
+venv/
+env/
+
+# Bases de données locales
 *.db
 *.sqlite
 *.sqlite3
 
-.venv/
-venv/
+# Journaux
+*.log
+logs/
 
-.DS_Store
-.idea/
+# Fichiers temporaires
+*.tmp
+temp/
+tmp/
+
+# Build
+build/
+dist/
+*.egg-info/
+
+# IDE
 .vscode/
+.idea/
+
+# Système
+.DS_Store
+Thumbs.db
+
+# Fichiers générés
+uploads/
