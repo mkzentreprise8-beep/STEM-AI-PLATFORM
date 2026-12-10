@@ -1,0 +1,776 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#080d19">
+
+    <meta name="description"
+          content="Découvrez STEM AI, une plateforme d'intelligence artificielle développée par MKZ ENTREPRISE pour apprendre, créer, programmer et travailler.">
+
+    <meta name="author" content="MKZ ENTREPRISE">
+
+    <title>Découvrir STEM AI | STEM AI PLATFORM</title>
+
+    <style>
+        :root {
+            --bg: #080d19;
+            --surface: #111a2b;
+            --surface-light: #18243a;
+            --text: #f4f7ff;
+            --muted: #a5b1c7;
+            --primary: #6c8cff;
+            --secondary: #42d6bd;
+            --border: rgba(255,255,255,.09);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+
+        a {
+            color: inherit;
+            text-decoration: none;
+        }
+
+        button {
+            font: inherit;
+        }
+
+        .container {
+            width: min(1120px, 92%);
+            margin: auto;
+        }
+
+        header {
+            position: sticky;
+            top: 0;
+            z-index: 20;
+            background: rgba(8,13,25,.92);
+            backdrop-filter: blur(16px);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .navbar {
+            min-height: 72px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+        }
+
+        .logo {
+            font-size: 23px;
+            font-weight: 800;
+            letter-spacing: -1px;
+        }
+
+        .logo span {
+            color: var(--primary);
+        }
+
+        nav {
+            display: flex;
+            align-items: center;
+            gap: 25px;
+        }
+
+        nav a {
+            color: var(--muted);
+            font-size: 14px;
+            transition: .2s;
+        }
+
+        nav a:hover {
+            color: white;
+        }
+
+        .button {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 9px;
+            padding: 13px 21px;
+            border-radius: 12px;
+            font-weight: 700;
+            border: 1px solid transparent;
+            cursor: pointer;
+            transition: .2s;
+        }
+
+        .button:hover {
+            transform: translateY(-2px);
+            filter: brightness(1.1);
+        }
+
+        .button-primary {
+            background: linear-gradient(120deg, #587cff, #8067ee);
+            color: white;
+        }
+
+        .button-outline {
+            border-color: var(--border);
+            color: white;
+            background: transparent;
+        }
+
+        .hero {
+            padding: 100px 0 75px;
+            text-align: center;
+            background:
+                radial-gradient(ellipse at 50% 0%, rgba(85,111,255,.19), transparent 60%);
+        }
+
+        .eyebrow {
+            display: inline-block;
+            padding: 7px 13px;
+            border: 1px solid rgba(108,140,255,.3);
+            border-radius: 30px;
+            color: #a9bcff;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            margin-bottom: 22px;
+        }
+
+        h1 {
+            font-size: clamp(38px, 6vw, 66px);
+            line-height: 1.08;
+            letter-spacing: -2px;
+            max-width: 850px;
+            margin: auto;
+        }
+
+        .gradient-text {
+            background: linear-gradient(100deg, #7295ff, #49dfc5);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+
+        .hero p {
+            max-width: 680px;
+            margin: 24px auto 30px;
+            color: var(--muted);
+            font-size: 17px;
+        }
+
+        .hero-actions {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .section {
+            padding: 75px 0;
+        }
+
+        .section-heading {
+            text-align: center;
+            max-width: 700px;
+            margin: 0 auto 40px;
+        }
+
+        .section-heading h2 {
+            font-size: clamp(27px, 4vw, 38px);
+            margin-bottom: 12px;
+        }
+
+        .section-heading p {
+            color: var(--muted);
+        }
+
+        .features {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 18px;
+        }
+
+        .feature {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            padding: 25px;
+            transition: .25s;
+        }
+
+        .feature:hover {
+            transform: translateY(-5px);
+            border-color: rgba(108,140,255,.5);
+            background: var(--surface-light);
+        }
+
+        .feature-icon {
+            width: 48px;
+            height: 48px;
+            display: grid;
+            place-items: center;
+            border-radius: 14px;
+            background: rgba(108,140,255,.14);
+            font-size: 23px;
+            margin-bottom: 18px;
+        }
+
+        .feature h3 {
+            font-size: 18px;
+            margin-bottom: 8px;
+        }
+
+        .feature p {
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        .steps {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 18px;
+        }
+
+        .step {
+            padding: 25px;
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            background: var(--surface);
+        }
+
+        .step-number {
+            color: var(--secondary);
+            font-size: 13px;
+            font-weight: 800;
+            margin-bottom: 12px;
+        }
+
+        .step p {
+            color: var(--muted);
+            font-size: 14px;
+            margin-top: 8px;
+        }
+
+        .plans {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 15px;
+        }
+
+        .plan {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            padding: 23px;
+        }
+
+        .plan h3 {
+            font-size: 19px;
+        }
+
+        .price {
+            font-size: 27px;
+            font-weight: 800;
+            margin: 12px 0;
+        }
+
+        .plan p {
+            color: var(--muted);
+            font-size: 13px;
+        }
+
+        .plan ul {
+            list-style: none;
+            margin-top: 18px;
+        }
+
+        .plan li {
+            color: var(--muted);
+            font-size: 13px;
+            margin: 8px 0;
+        }
+
+        .plan li::before {
+            content: "✓";
+            color: var(--secondary);
+            margin-right: 8px;
+        }
+
+        .notice {
+            text-align: center;
+            color: var(--muted);
+            font-size: 12px;
+            margin-top: 20px;
+        }
+
+        .final-cta {
+            text-align: center;
+            padding: 65px 25px;
+            border-radius: 24px;
+            background:
+                radial-gradient(circle at 50% 0%, rgba(108,140,255,.25), transparent 65%),
+                var(--surface);
+            border: 1px solid var(--border);
+        }
+
+        .final-cta h2 {
+            font-size: clamp(28px, 4vw, 40px);
+            margin-bottom: 12px;
+        }
+
+        .final-cta p {
+            color: var(--muted);
+            margin-bottom: 25px;
+        }
+
+        footer {
+            padding: 30px 0;
+            border-top: 1px solid var(--border);
+            color: var(--muted);
+            font-size: 13px;
+            text-align: center;
+        }
+
+        footer strong {
+            color: var(--text);
+        }
+
+        @media (max-width: 850px) {
+            .features {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .plans {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            nav {
+                gap: 12px;
+            }
+        }
+
+        @media (max-width: 600px) {
+            .navbar {
+                flex-wrap: wrap;
+                padding: 15px 0;
+            }
+
+            nav {
+                width: 100%;
+                overflow-x: auto;
+                padding-bottom: 5px;
+            }
+
+            nav a {
+                white-space: nowrap;
+                font-size: 12px;
+            }
+
+            .navbar > .button {
+                display: none;
+            }
+
+            .hero {
+                padding: 75px 0 55px;
+            }
+
+            .features,
+            .steps,
+            .plans {
+                grid-template-columns: 1fr;
+            }
+
+            .section {
+                padding: 55px 0;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *,
+            *::before,
+            *::after {
+                scroll-behavior: auto !important;
+                transition: none !important;
+                animation: none !important;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <div class="container navbar">
+
+        <a href="/" class="logo">
+            STEM<span> AI</span>
+        </a>
+
+        <nav aria-label="Navigation principale">
+            <a href="/">Accueil</a>
+            <a href="#capacites">Capacités</a>
+            <a href="#fonctionnement">Fonctionnement</a>
+            <a href="#abonnements">Abonnements</a>
+        </nav>
+
+        <a href="/platform" class="button button-primary">
+            Accéder à STEM AI
+        </a>
+
+    </div>
+</header>
+
+<main>
+
+    <!-- PRÉSENTATION -->
+
+    <section class="hero">
+        <div class="container">
+
+            <span class="eyebrow">DÉCOUVREZ STEM AI</span>
+
+            <h1>
+                Une intelligence artificielle
+                <span class="gradient-text">pour aller plus loin.</span>
+            </h1>
+
+            <p>
+                STEM AI est une plateforme conçue pour vous accompagner
+                dans vos recherches, votre apprentissage, vos projets,
+                votre programmation et votre créativité.
+            </p>
+
+            <div class="hero-actions">
+
+                <a href="/platform" class="button button-primary">
+                    Accéder à STEM AI →
+                </a>
+
+                <a href="#capacites" class="button button-outline">
+                    Découvrir les capacités
+                </a>
+
+            </div>
+
+        </div>
+    </section>
+
+    <!-- CAPACITÉS -->
+
+    <section class="section" id="capacites">
+        <div class="container">
+
+            <div class="section-heading">
+                <h2>Découvrez les capacités de STEM AI</h2>
+                <p>
+                    Un environnement intelligent pour différents
+                    besoins personnels, éducatifs et professionnels.
+                </p>
+            </div>
+
+            <div class="features">
+
+                <article class="feature">
+                    <div class="feature-icon">✦</div>
+                    <h3>Assistant intelligent</h3>
+                    <p>
+                        Posez vos questions, obtenez des explications
+                        et échangez avec votre assistant IA.
+                    </p>
+                </article>
+
+                <article class="feature">
+                    <div class="feature-icon">⌘</div>
+                    <h3>Programmation</h3>
+                    <p>
+                        Apprenez à programmer, comprenez du code
+                        et développez vos projets numériques.
+                    </p>
+                </article>
+
+                <article class="feature">
+                    <div class="feature-icon">◎</div>
+                    <h3>Apprentissage</h3>
+                    <p>
+                        Explorez des sujets, approfondissez vos
+                        connaissances et progressez à votre rythme.
+                    </p>
+                </article>
+
+                <article class="feature">
+                    <div class="feature-icon">✎</div>
+                    <h3>Rédaction</h3>
+                    <p>
+                        Préparez des textes, améliorez vos écrits
+                        et organisez vos idées.
+                    </p>
+                </article>
+
+                <article class="feature">
+                    <div class="feature-icon">◈</div>
+                    <h3>Analyse et réflexion</h3>
+                    <p>
+                        Examinez des problèmes, comparez des idées
+                        et structurez vos raisonnements.
+                    </p>
+                </article>
+
+                <article class="feature">
+                    <div class="feature-icon">▧</div>
+                    <h3>Productivité</h3>
+                    <p>
+                        Organisez vos tâches, préparez vos projets
+                        et gagnez du temps.
+                    </p>
+                </article>
+
+            </div>
+        </div>
+    </section>
+
+    <!-- OUTILS ET PLUGINS -->
+
+    <section class="section">
+        <div class="container">
+
+            <div class="section-heading">
+                <h2>Un espace pour vos outils intelligents</h2>
+                <p>
+                    STEM AI est conçu pour accueillir des outils
+                    spécialisés accessibles depuis son interface.
+                </p>
+            </div>
+
+            <div class="features">
+
+                <article class="feature">
+                    <div class="feature-icon">⌕</div>
+                    <h3>Recherche Web</h3>
+                    <p>
+                        Un outil prévu pour rechercher et explorer
+                        des informations en ligne.
+                    </p>
+                </article>
+
+                <article class="feature">
+                    <div class="feature-icon">{ }</div>
+                    <h3>Assistant Code</h3>
+                    <p>
+                        Un espace spécialisé dans la programmation
+                        et le développement logiciel.
+                    </p>
+                </article>
+
+                <article class="feature">
+                    <div class="feature-icon">▣</div>
+                    <h3>Documents</h3>
+                    <p>
+                        Un espace prévu pour travailler avec
+                        des documents et des fichiers.
+                    </p>
+                </article>
+
+                <article class="feature">
+                    <div class="feature-icon">▤</div>
+                    <h3>Création visuelle</h3>
+                    <p>
+                        Des fonctionnalités destinées à la création
+                        et à l'analyse d'images.
+                    </p>
+                </article>
+
+                <article class="feature">
+                    <div class="feature-icon">∑</div>
+                    <h3>Calcul et mathématiques</h3>
+                    <p>
+                        Des outils pour les calculs, les problèmes
+                        et les raisonnements mathématiques.
+                    </p>
+                </article>
+
+                <article class="feature">
+                    <div class="feature-icon">✧</div>
+                    <h3>Outils spécialisés</h3>
+                    <p>
+                        Une architecture évolutive pour intégrer
+                        progressivement de nouveaux plugins.
+                    </p>
+                </article>
+
+            </div>
+
+            <p class="notice">
+                Les outils présentés ne sont pas nécessairement tous
+                opérationnels. Leur disponibilité dépend de leur
+                intégration effective dans la plateforme.
+            </p>
+
+        </div>
+    </section>
+
+    <!-- FONCTIONNEMENT -->
+
+    <section class="section" id="fonctionnement">
+        <div class="container">
+
+            <div class="section-heading">
+                <h2>Comment utiliser STEM AI ?</h2>
+                <p>
+                    Trois étapes pour commencer votre expérience.
+                </p>
+            </div>
+
+            <div class="steps">
+
+                <article class="step">
+                    <div class="step-number">ÉTAPE 01</div>
+                    <h3>Découvrez la plateforme</h3>
+                    <p>
+                        Explorez les possibilités et les fonctionnalités
+                        de STEM AI.
+                    </p>
+                </article>
+
+                <article class="step">
+                    <div class="step-number">ÉTAPE 02</div>
+                    <h3>Accédez à votre espace</h3>
+                    <p>
+                        Ouvrez l'interface de l'assistant et choisissez
+                        comment commencer.
+                    </p>
+                </article>
+
+                <article class="step">
+                    <div class="step-number">ÉTAPE 03</div>
+                    <h3>Interagissez avec STEM AI</h3>
+                    <p>
+                        Posez vos questions et utilisez les outils
+                        disponibles dans votre espace.
+                    </p>
+                </article>
+
+            </div>
+        </div>
+    </section>
+
+    <!-- ABONNEMENTS -->
+
+    <section class="section" id="abonnements">
+        <div class="container">
+
+            <div class="section-heading">
+                <h2>Les formules STEM AI</h2>
+                <p>
+                    Plusieurs formules pour différents niveaux
+                    d'utilisation.
+                </p>
+            </div>
+
+            <div class="plans">
+
+                <article class="plan">
+                    <h3>FREE</h3>
+                    <div class="price">0 $</div>
+                    <p>Gratuit, sans expiration.</p>
+                    <ul>
+                        <li>Accès gratuit permanent</li>
+                        <li>Quota de 50 utilisations par jour</li>
+                    </ul>
+                </article>
+
+                <article class="plan">
+                    <h3>PLUS</h3>
+                    <div class="price">1,99 $</div>
+                    <p>Pour 7 jours.</p>
+                    <ul>
+                        <li>Quota de 500 utilisations</li>
+                        <li>Option 14 jours : 7,99 $</li>
+                    </ul>
+                </article>
+
+                <article class="plan">
+                    <h3>PREMIUM</h3>
+                    <div class="price">25 $</div>
+                    <p>Pour 30 jours.</p>
+                    <ul>
+                        <li>Quota de 2 000 utilisations</li>
+                        <li>Accès PREMIUM</li>
+                    </ul>
+                </article>
+
+                <article class="plan">
+                    <h3>PRO</h3>
+                    <div class="price">35 $</div>
+                    <p>Pour 30 jours.</p>
+                    <ul>
+                        <li>Utilisation illimitée pendant la période</li>
+                        <li>Accès PRO</li>
+                    </ul>
+                </article>
+
+            </div>
+
+            <p class="notice">
+                Les tarifs et quotas sont présentés à titre informatif.
+                Les paiements et activations dépendent du système
+                de souscription effectivement disponible.
+            </p>
+
+        </div>
+    </section>
+
+    <!-- CTA FINAL -->
+
+    <section class="section">
+        <div class="container">
+
+            <div class="final-cta">
+
+                <h2>Prêt à découvrir STEM AI ?</h2>
+
+                <p>
+                    Entrez dans votre espace et commencez
+                    à explorer les possibilités de l'intelligence artificielle.
+                </p>
+
+                <a href="/platform" class="button button-primary">
+                    Accéder à STEM AI →
+                </a>
+
+            </div>
+
+        </div>
+    </section>
+
+</main>
+
+<!-- PIED DE PAGE -->
+
+<footer>
+    <div class="container">
+        © <span id="year"></span> STEM AI PLATFORM.
+        Tous droits réservés.
+        <br>
+        Développé par <strong>MKZ ENTREPRISE</strong>.
+    </div>
+</footer>
+
+<script>
+    document.getElementById("year").textContent =
+        new Date().getFullYear();
+</script>
+
+</body>
+</html>

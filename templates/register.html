@@ -1,0 +1,465 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="theme-color" content="#111318">
+    <meta name="description" content="Créer un compte STEM AI.">
+    <meta name="author" content="MKZ ENTREPRISE">
+
+    <title>Créer un compte - STEM AI</title>
+
+    <style>
+        :root {
+            color-scheme: dark;
+            --background: #111318;
+            --surface: #191b22;
+            --border: #30323b;
+            --text: #f5f5f5;
+            --muted: #a0a3ad;
+            --accent: #8b9cff;
+            --danger: #ff7777;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            background: var(--background);
+            color: var(--text);
+            font-family: Arial, sans-serif;
+        }
+
+        .register-container {
+            width: 100%;
+            max-width: 420px;
+        }
+
+        .brand {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .brand-icon {
+            width: 48px;
+            height: 48px;
+            margin: 0 auto 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid var(--border);
+            border-radius: 15px;
+            font-size: 25px;
+        }
+
+        .brand h1 {
+            margin: 0;
+            font-size: 25px;
+            font-weight: 600;
+        }
+
+        .brand p {
+            margin-top: 9px;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        .register-card {
+            padding: 28px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 18px;
+        }
+
+        .register-card h2 {
+            margin: 0 0 8px;
+            font-size: 21px;
+        }
+
+        .subtitle {
+            margin: 0 0 24px;
+            color: var(--muted);
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .form-group {
+            margin-bottom: 17px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+
+        input {
+            width: 100%;
+            height: 46px;
+            padding: 0 13px;
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            outline: none;
+            background: #111318;
+            color: white;
+            font-size: 14px;
+        }
+
+        input:focus {
+            border-color: var(--accent);
+        }
+
+        input:focus-visible,
+        button:focus-visible,
+        a:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 3px;
+        }
+
+        .password-wrapper {
+            position: relative;
+        }
+
+        .password-wrapper input {
+            padding-right: 78px;
+        }
+
+        .toggle-password {
+            position: absolute;
+            right: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            border: none;
+            background: transparent;
+            color: var(--muted);
+            cursor: pointer;
+            font-size: 12px;
+        }
+
+        .password-help {
+            margin-top: 7px;
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        .submit-button {
+            width: 100%;
+            height: 47px;
+            margin-top: 7px;
+            border: none;
+            border-radius: 9px;
+            background: #f0f0f0;
+            color: #111318;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .submit-button:hover:not(:disabled) {
+            background: #dcdcdc;
+        }
+
+        .submit-button:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+        .message {
+            padding: 11px 12px;
+            margin-bottom: 18px;
+            border-radius: 8px;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .error {
+            background: rgba(255, 80, 80, 0.10);
+            border: 1px solid rgba(255, 80, 80, 0.3);
+            color: var(--danger);
+        }
+
+        .login-link {
+            margin-top: 23px;
+            text-align: center;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        .login-link a {
+            color: var(--text);
+            text-decoration: none;
+            font-weight: 600;
+        }
+
+        .login-link a:hover {
+            text-decoration: underline;
+        }
+
+        footer {
+            margin-top: 28px;
+            text-align: center;
+            color: #777b86;
+            font-size: 12px;
+        }
+
+        @media (max-width: 480px) {
+            body {
+                padding: 18px;
+            }
+
+            .register-card {
+                padding: 23px 19px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <main class="register-container">
+
+        <header class="brand">
+            <div class="brand-icon" aria-hidden="true">✳</div>
+            <h1>STEM AI</h1>
+            <p>Commencez votre expérience intelligente.</p>
+        </header>
+
+        <section class="register-card">
+
+            <h2>Créer un compte</h2>
+
+            <p class="subtitle">
+                Rejoignez STEM AI et découvrez votre nouvel assistant intelligent.
+            </p>
+
+            {% if error %}
+                <div class="message error" role="alert">
+                    {{ error }}
+                </div>
+            {% endif %}
+
+            <form
+                action="/register"
+                method="POST"
+                id="registerForm"
+            >
+
+                <div class="form-group">
+                    <label for="name">Nom complet</label>
+
+                    <input
+                        type="text"
+                        id="name"
+                        name="name"
+                        placeholder="Votre nom"
+                        autocomplete="name"
+                        minlength="2"
+                        maxlength="100"
+                        required
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="email">Adresse e-mail</label>
+
+                    <input
+                        type="email"
+                        id="email"
+                        name="email"
+                        placeholder="nom@exemple.com"
+                        autocomplete="email"
+                        maxlength="254"
+                        required
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="password">Mot de passe</label>
+
+                    <div class="password-wrapper">
+                        <input
+                            type="password"
+                            id="password"
+                            name="password"
+                            placeholder="Créer un mot de passe"
+                            autocomplete="new-password"
+                            minlength="10"
+                            maxlength="128"
+                            required
+                        >
+
+                        <button
+                            type="button"
+                            class="toggle-password"
+                            data-target="password"
+                            aria-label="Afficher le mot de passe"
+                            aria-pressed="false"
+                        >
+                            Afficher
+                        </button>
+                    </div>
+
+                    <p class="password-help">
+                        Minimum 10 caractères.
+                    </p>
+                </div>
+
+                <div class="form-group">
+                    <label for="confirm_password">
+                        Confirmer le mot de passe
+                    </label>
+
+                    <div class="password-wrapper">
+                        <input
+                            type="password"
+                            id="confirm_password"
+                            name="confirm_password"
+                            placeholder="Répéter le mot de passe"
+                            autocomplete="new-password"
+                            minlength="10"
+                            maxlength="128"
+                            required
+                        >
+
+                        <button
+                            type="button"
+                            class="toggle-password"
+                            data-target="confirm_password"
+                            aria-label="Afficher la confirmation du mot de passe"
+                            aria-pressed="false"
+                        >
+                            Afficher
+                        </button>
+                    </div>
+                </div>
+
+                <button
+                    type="submit"
+                    class="submit-button"
+                    id="submitButton"
+                >
+                    Créer mon compte
+                </button>
+
+                <p
+                    id="formStatus"
+                    class="password-help"
+                    role="status"
+                    aria-live="polite"
+                ></p>
+
+            </form>
+
+            <div class="login-link">
+                Vous avez déjà un compte ?
+                <a href="/login">Se connecter</a>
+            </div>
+
+        </section>
+
+        <footer>
+            © 2026 STEM AI · MKZ ENTREPRISE
+        </footer>
+
+    </main>
+
+    <script>
+        "use strict";
+
+        const registerForm = document.getElementById("registerForm");
+        const nameInput = document.getElementById("name");
+        const password = document.getElementById("password");
+        const confirmPassword = document.getElementById("confirm_password");
+        const submitButton = document.getElementById("submitButton");
+        const formStatus = document.getElementById("formStatus");
+
+        let submitting = false;
+
+        // Afficher ou masquer les mots de passe.
+        document.querySelectorAll(".toggle-password").forEach(button => {
+
+            button.addEventListener("click", function () {
+
+                const input = document.getElementById(
+                    this.dataset.target
+                );
+
+                if (!input) return;
+
+                const hidden = input.type === "password";
+
+                input.type = hidden ? "text" : "password";
+
+                this.textContent = hidden
+                    ? "Masquer"
+                    : "Afficher";
+
+                this.setAttribute(
+                    "aria-pressed",
+                    String(hidden)
+                );
+
+                this.setAttribute(
+                    "aria-label",
+                    hidden
+                        ? "Masquer le mot de passe"
+                        : "Afficher le mot de passe"
+                );
+
+            });
+
+        });
+
+        // Vérification avant l'envoi.
+        registerForm.addEventListener("submit", function (event) {
+
+            if (submitting) {
+                event.preventDefault();
+                return;
+            }
+
+            const name = nameInput.value.trim();
+
+            if (name.length < 2) {
+                event.preventDefault();
+                alert("Veuillez saisir un nom valide.");
+                nameInput.focus();
+                return;
+            }
+
+            if (password.value.length < 10) {
+                event.preventDefault();
+                alert("Le mot de passe doit contenir au moins 10 caractères.");
+                password.focus();
+                return;
+            }
+
+            if (password.value !== confirmPassword.value) {
+                event.preventDefault();
+                alert("Les mots de passe ne correspondent pas.");
+                confirmPassword.focus();
+                return;
+            }
+
+            submitting = true;
+
+            submitButton.disabled = true;
+            submitButton.textContent = "Création du compte...";
+
+            formStatus.textContent = "Veuillez patienter...";
+
+        });
+
+    </script>
+
+</body>
+</html>
