@@ -1,7 +1,7 @@
 
 # ==========================================================
 # STEM PLATFORM
-# VERSION 0.10.15
+# VERSION 0.10.17
 # CENTRAL BRAIN 2.5.4
 # DATABASE 2.4.1
 # API 1.7.2
@@ -57,7 +57,7 @@ from pydantic import BaseModel, Field
 
 PLATFORM_NAME = "STEM PLATFORM"
 
-PLATFORM_VERSION = "0.10.16"
+PLATFORM_VERSION = "0.10.17"
 BRAIN_VERSION = "2.5.6"
 DATABASE_VERSION = "2.4.1"
 API_VERSION = "1.7.3"
@@ -294,10 +294,13 @@ async def requete_stem_api(
     methode,
     route,
     payload=None,
-    token=None
+    token=None,
+    extra_headers=None
 ):
 
     headers = obtenir_entetes_api(token)
+    if extra_headers:
+        headers.update(extra_headers)
 
     try:
 
@@ -834,13 +837,60 @@ async def logout_post(request: Request):
 # 18. ESPACE DE DISCUSSION PROTÉGÉ
 # ==========================================================
 
+@app.get("/admin/login", response_class=HTMLResponse)
+async def admin_login_page(request: Request):
+    session = obtenir_session_web(request)
+    if session:
+        user = await obtenir_utilisateur_connecte(request)
+        if user and user.get("role") == "admin":
+            return RedirectResponse("/admin", status_code=303)
+    return afficher_page(request, "admin_login.html", {})
+
+
+@app.post("/admin/login")
+async def admin_login_submit(
+    request: Request,
+    whatsapp_id: str = Form(...),
+    admin_key: str = Form(...)
+):
+    number = re.sub(r"\s+", "", whatsapp_id or "")
+    key = (admin_key or "").strip()
+    if not number or not key:
+        raise HTTPException(status_code=400, detail="Numéro et code API obligatoires.")
+
+    status, data = await requete_stem_api(
+        "POST",
+        "/admin/control/login",
+        {"whatsapp_id": number},
+        extra_headers={"X-Admin-Key": key}
+    )
+    if status >= 400:
+        return afficher_page(
+            request,
+            "admin_login.html",
+            {"error": data.get("detail", "Connexion administrateur refusée.")}
+        )
+
+    user = data.get("user") or {}
+    token = data.get("access_token")
+    if not token or user.get("role") != "admin":
+        raise HTTPException(status_code=502, detail="Réponse d'authentification administrateur invalide.")
+
+    enregistrer_session_web(request, token, user)
+    return RedirectResponse("/admin", status_code=303)
+
+
+@app.post("/admin/logout")
+async def admin_logout(request: Request):
+    supprimer_session_web(request)
+    return RedirectResponse("/admin/login", status_code=303)
+
+
 @app.get("/admin", response_class=HTMLResponse)
 async def admin_page(request: Request):
     user = await obtenir_utilisateur_connecte(request)
-    if not user:
-        return RedirectResponse("/login", status_code=303)
-    if user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Accès administrateur réservé.")
+    if not user or user.get("role") != "admin":
+        return RedirectResponse("/admin/login", status_code=303)
     return afficher_page(request, "admin.html", {"user": user})
 
 
