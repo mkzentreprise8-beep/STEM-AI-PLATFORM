@@ -1,6 +1,6 @@
 
 /* ==========================================================
-   STEM AI PLATFORM
+   STEM PLATFORM
    APPLICATION JAVASCRIPT
    VERSION 2.5.0
    MINIMAL CHAT INTERFACE
@@ -14,8 +14,8 @@
    ========================================================== */
 
 const STEM_CONFIG = {
-    appName: "STEM AI",
-    version: "2.5.3",
+    appName: "STEM",
+    version: "2.5.5",
     chatEndpoint: "/web/chat",
     infoEndpoint: "/platform/info",
     maxMessageLength: 12000,
@@ -196,7 +196,9 @@ function validateConversation(item) {
     return item.messages.every(message =>
         message &&
         ["user", "assistant"].includes(message.role) &&
-        typeof message.content === "string"
+        typeof message.content === "string" &&
+        (message.attachment === undefined || message.attachment === null ||
+            (typeof message.attachment === "object" && typeof message.attachment.name === "string"))
     );
 }
 
@@ -217,7 +219,17 @@ function initializeApp() {
     initializeConversationHistory();
     initializeAdditionalButtons();
 
-    restoreConversation();
+    // Chaque nouvelle ouverture démarre sur une page vierge.
+    // Les conversations précédentes restent disponibles dans l'historique.
+    newConversation();
+
+    // Sauvegarde de sécurité avant fermeture, actualisation ou mise en arrière-plan.
+    window.addEventListener("pagehide", persistCurrentConversation);
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+            persistCurrentConversation();
+        }
+    });
 
     checkConnection();
 
@@ -339,8 +351,8 @@ function initializeAdditionalButtons() {
 async function shareConversation() {
 
     const shareData = {
-        title: "STEM AI",
-        text: "Découvrez STEM AI, votre assistant intelligent.",
+        title: "STEM",
+        text: "Découvrez STEM, votre assistant intelligent.",
         url: window.location.href
     };
 
@@ -439,6 +451,10 @@ function cancelCurrentRequest() {
 
 function newConversation() {
 
+    // Avant de vider l'écran, archiver la discussion active.
+    // Cela protège aussi les changements de page déclenchés par l'utilisateur.
+    if (state.messages.length > 0) saveConversation();
+
     cancelCurrentRequest();
 
     stopVoiceRecognition();
@@ -525,7 +541,7 @@ function saveConversation() {
     );
 
     const title = firstUserMessage
-        ? firstUserMessage.content.slice(0, 48)
+        ? (firstUserMessage.content || firstUserMessage.attachment?.name || "Fichier joint").slice(0, 48)
         : "Nouvelle conversation";
 
     const conversation = {
@@ -534,7 +550,8 @@ function saveConversation() {
         title: title,
         messages: state.messages.map(item => ({
             role: item.role,
-            content: item.content
+            content: item.content,
+            ...(item.attachment ? { attachment: item.attachment } : {})
         })),
         updatedAt: Date.now()
     };
@@ -640,7 +657,8 @@ function loadConversation(id) {
 
     state.messages = conversation.messages.map(item => ({
         role: item.role,
-        content: item.content
+        content: item.content,
+        ...(item.attachment ? { attachment: item.attachment } : {})
     }));
 
     if (elements.welcomeScreen) {
@@ -652,7 +670,7 @@ function loadConversation(id) {
         elements.messagesContainer.replaceChildren();
 
         state.messages.forEach(item => {
-            addMessage(item.role, item.content);
+            addMessage(item.role, item.content, item.attachment || null);
         });
     }
 
@@ -668,6 +686,15 @@ function restoreConversation() {
     if (state.conversations.length === 0) return;
 
     loadConversation(state.conversations[0].id);
+}
+
+
+function persistCurrentConversation() {
+
+    // N'enregistre rien si la page est déjà vierge.
+    if (state.messages.length > 0) {
+        saveConversation();
+    }
 }
 
 
@@ -705,16 +732,18 @@ async function sendMessage(overrideMessage = null) {
         elements.welcomeScreen.style.display = "none";
     }
 
-    const visibleUserMessage = [
-        selectedFile ? `📎 ${selectedFile.name}` : "",
-        message
-    ].filter(Boolean).join("\n");
+    const attachmentMeta = selectedFile ? {
+        name: selectedFile.name || "Fichier joint",
+        type: getFileMimeType(selectedFile),
+        size: Number(selectedFile.size || 0)
+    } : null;
 
-    addMessage("user", visibleUserMessage);
+    addMessage("user", message, attachmentMeta, selectedFile);
 
     state.messages.push({
         role: "user",
-        content: visibleUserMessage
+        content: message,
+        ...(attachmentMeta ? { attachment: attachmentMeta } : {})
     });
 
     saveConversation();
@@ -794,7 +823,7 @@ async function sendMessage(overrideMessage = null) {
             !answer.trim()
         ) {
             throw new Error(
-                "STEM AI n'a pas retourné de réponse valide."
+                "STEM n'a pas retourné de réponse valide."
             );
         }
 
@@ -826,7 +855,7 @@ async function sendMessage(overrideMessage = null) {
 
         if (requestId !== state.requestNumber) return;
 
-        console.error("STEM AI CHAT ERROR:", error);
+        console.error("STEM CHAT ERROR:", error);
 
         if (error.name === "AbortError") {
 
@@ -866,7 +895,7 @@ async function sendMessage(overrideMessage = null) {
    13. AFFICHAGE DES MESSAGES
    ========================================================== */
 
-function addMessage(role, content) {
+function addMessage(role, content, attachment = null, fileObject = null) {
 
     const container = elements.messagesContainer;
     if (!container) return;
@@ -877,16 +906,56 @@ function addMessage(role, content) {
     const contentBox = document.createElement("div");
     contentBox.className = "message-content";
 
-    const text = document.createElement("div");
-    text.className = "message-text";
-    if (role === "assistant") {
-        text.innerHTML = formatAssistantMessage(content);
-    } else {
-        text.textContent = content;
-        text.style.whiteSpace = "pre-wrap";
+    if (attachment) {
+        const card = document.createElement("div");
+        card.className = "message-attachment-card";
+        card.setAttribute("aria-label", `Fichier joint : ${attachment.name || "fichier"}`);
+
+        const mime = attachment.type || "application/octet-stream";
+        if (mime.startsWith("image/") && fileObject && window.URL?.createObjectURL) {
+            const image = document.createElement("img");
+            image.className = "message-attachment-image";
+            image.alt = attachment.name || "Image envoyée";
+            image.loading = "lazy";
+            const objectUrl = URL.createObjectURL(fileObject);
+            image.addEventListener("load", () => URL.revokeObjectURL(objectUrl), { once: true });
+            image.addEventListener("error", () => {
+                URL.revokeObjectURL(objectUrl);
+                image.remove();
+            }, { once: true });
+            image.src = objectUrl;
+            card.appendChild(image);
+        } else {
+            const icon = document.createElement("span");
+            icon.className = "message-attachment-icon";
+            icon.textContent = mime.startsWith("image/") ? "▧" : mime === "application/pdf" ? "PDF" : mime.includes("spreadsheet") || mime === "text/csv" ? "XLS" : mime.includes("presentation") ? "PPT" : mime.includes("wordprocessing") ? "DOC" : mime.startsWith("audio/") ? "♫" : mime.startsWith("video/") ? "▶" : "▤";
+            card.appendChild(icon);
+        }
+
+        const details = document.createElement("span");
+        details.className = "message-attachment-details";
+        const filename = document.createElement("strong");
+        filename.className = "message-attachment-name";
+        filename.textContent = attachment.name || "Fichier joint";
+        const metadata = document.createElement("small");
+        metadata.textContent = `${mime.startsWith("image/") ? "Image" : mime === "application/pdf" ? "Document PDF" : mime.startsWith("audio/") ? "Audio" : mime.startsWith("video/") ? "Vidéo" : "Document"} · ${formatFileSize(attachment.size || 0)}`;
+        details.append(filename, metadata);
+        card.appendChild(details);
+        contentBox.appendChild(card);
     }
 
-    contentBox.appendChild(text);
+    if (content) {
+        const text = document.createElement("div");
+        text.className = "message-text";
+        if (role === "assistant") {
+            text.innerHTML = formatAssistantMessage(content);
+        } else {
+            text.textContent = content;
+            text.style.whiteSpace = "pre-wrap";
+        }
+        contentBox.appendChild(text);
+    }
+
     message.appendChild(contentBox);
     container.appendChild(message);
     scrollChatToBottom();
@@ -988,7 +1057,7 @@ function openAcademy(){
     closeSidebar();
     const root=document.getElementById("academyRoot"); if(!root)return;
     const progress=academyGetProgress();
-    root.innerHTML=`<div class="academy-backdrop" id="academyBackdrop"><section class="academy-panel" role="dialog" aria-modal="true" aria-labelledby="academyTitle"><header class="academy-header"><div><span class="academy-eyebrow">APPRENTISSAGE • STEM AI</span><h2 id="academyTitle">STEM Academy</h2><p>Apprenez, pratiquez et validez vos compétences.</p></div><button class="academy-close" id="academyClose" aria-label="Fermer">×</button></header><div class="academy-course"><div class="academy-course-mark">✦</div><div class="academy-course-main"><span class="academy-tag">FORMATION • DÉBUTANT</span><h3>${ACADEMY_COURSE.title}</h3><p>3 leçons · ${ACADEMY_COURSE.duration} · Évaluation finale</p><div class="academy-progress"><span style="width:${progress.completed?100:(progress.lesson||0)/3*100}%"></span></div><small>${progress.completed?"Formation validée":"Progression : "+(progress.lesson||0)+"/3 leçons"}</small></div></div><div id="academyContent"></div></section></div>`;
+    root.innerHTML=`<div class="academy-backdrop" id="academyBackdrop"><section class="academy-panel" role="dialog" aria-modal="true" aria-labelledby="academyTitle"><header class="academy-header"><div><span class="academy-eyebrow">APPRENTISSAGE • STEM</span><h2 id="academyTitle">STEM Academy</h2><p>Apprenez, pratiquez et validez vos compétences.</p></div><button class="academy-close" id="academyClose" aria-label="Fermer">×</button></header><div class="academy-course"><div class="academy-course-mark">✦</div><div class="academy-course-main"><span class="academy-tag">FORMATION • DÉBUTANT</span><h3>${ACADEMY_COURSE.title}</h3><p>3 leçons · ${ACADEMY_COURSE.duration} · Évaluation finale</p><div class="academy-progress"><span style="width:${progress.completed?100:(progress.lesson||0)/3*100}%"></span></div><small>${progress.completed?"Formation validée":"Progression : "+(progress.lesson||0)+"/3 leçons"}</small></div></div><div id="academyContent"></div></section></div>`;
     document.getElementById("academyClose").onclick=closeAcademy;
     document.getElementById("academyBackdrop").addEventListener("click",e=>{if(e.target.id==="academyBackdrop")closeAcademy();});
     renderAcademyContent();
@@ -1338,8 +1407,12 @@ function initializeSpeechRecognitionFallback() {
             if (event.error !== "aborted") showNotification("Erreur de reconnaissance vocale.", "error");
         };
         state.recognition.onend = () => {
+            const shouldSend = state.voiceActive;
             state.voiceActive = false;
             elements.voiceBtn?.classList.remove("recording");
+            if (shouldSend && elements.messageInput?.value.trim()) {
+                sendMessage();
+            }
         };
     }
     try {
@@ -1380,20 +1453,45 @@ function stopVoiceRecognition() {
     elements.voiceBtn?.classList.remove("recording");
 }
 
-function selectAttachment(file) {
-    let mime = (file.type || "").toLowerCase().split(";")[0].trim();
-    const extension = String(file.name || "").toLowerCase().split(".").pop();
-    const extensionMime = {jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",heic:"image/heic",heif:"image/heif",pdf:"application/pdf",txt:"text/plain",csv:"text/csv",webm:"audio/webm",ogg:"audio/ogg",opus:"audio/ogg",m4a:"audio/mp4",mp3:"audio/mpeg",wav:"audio/wav",aac:"audio/aac",flac:"audio/flac",mp4:"video/mp4",mov:"video/quicktime"};
-    if (!mime || mime === "application/octet-stream") mime = extensionMime[extension] || mime;
+function getFileMimeType(file) {
+    let mime = String(file?.type || "").toLowerCase().split(";")[0].trim();
+    const extension = String(file?.name || "").toLowerCase().split(".").pop();
+    const extensionMime = {
+        jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",heic:"image/heic",heif:"image/heif",
+        pdf:"application/pdf",txt:"text/plain",md:"text/markdown",json:"application/json",csv:"text/csv",
+        docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        webm:"audio/webm",ogg:"audio/ogg",opus:"audio/ogg",m4a:"audio/mp4",mp3:"audio/mpeg",wav:"audio/wav",aac:"audio/aac",flac:"audio/flac",
+        mp4:"video/mp4",mov:"video/quicktime"
+    };
+    if ((!mime || mime === "application/octet-stream" || !Object.values(extensionMime).includes(mime)) && extensionMime[extension]) {
+        mime = extensionMime[extension];
+    }
     if (mime === "image/jpg") mime = "image/jpeg";
+    return mime || "application/octet-stream";
+}
+
+function formatFileSize(bytes) {
+    const size = Number(bytes || 0);
+    if (size < 1024) return `${size} o`;
+    if (size < 1024 * 1024) return `${(size / 1024).toFixed(0)} Ko`;
+    return `${(size / 1024 / 1024).toFixed(2)} Mo`;
+}
+
+function selectAttachment(file) {
+    const mime = getFileMimeType(file);
     const allowed = [
-        "application/pdf", "text/plain", "text/csv",
+        "application/pdf", "text/plain", "text/markdown", "application/json", "text/csv",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif",
         "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/aac", "audio/flac",
         "video/mp4", "video/mpeg", "video/mov", "video/quicktime", "video/webm"
     ];
     if (!allowed.includes(mime)) {
-        showNotification("Format non pris en charge. Envoyez une image, un PDF, un TXT/CSV, un audio ou une vidéo MP4/WEBM/MOV.", "error");
+        showNotification("Format non pris en charge. Utilisez une image, PDF, DOCX, XLSX, PPTX, TXT, CSV, audio ou vidéo.", "error");
         return;
     }
     if (file.size > 15 * 1024 * 1024) {
@@ -1413,9 +1511,32 @@ function renderAttachmentPreview() {
         return;
     }
     host.hidden = false;
-    const label = document.createElement("span");
-    const typeLabel = state.selectedFile.type.startsWith("image/") ? "Image" : state.selectedFile.type.startsWith("audio/") ? "Audio" : state.selectedFile.type.startsWith("video/") ? "Vidéo" : "Document";
-    label.textContent = `📎 ${typeLabel} · ${state.selectedFile.name} · ${(state.selectedFile.size / 1024 / 1024).toFixed(2)} Mo`;
+    const file = state.selectedFile;
+    const mime = getFileMimeType(file);
+    host.classList.add("attachment-preview-card");
+
+    if (mime.startsWith("image/") && window.URL?.createObjectURL) {
+        const image = document.createElement("img");
+        image.className = "attachment-preview-image";
+        image.alt = "Aperçu de l'image à envoyer";
+        image.src = URL.createObjectURL(file);
+        image.addEventListener("error", () => image.remove(), { once: true });
+        host.appendChild(image);
+    } else {
+        const icon = document.createElement("span");
+        icon.className = "attachment-preview-icon";
+        icon.textContent = mime === "application/pdf" ? "PDF" : mime.includes("wordprocessing") ? "DOC" : mime.includes("spreadsheet") || mime === "text/csv" ? "XLS" : mime.includes("presentation") ? "PPT" : mime.startsWith("audio/") ? "♫" : mime.startsWith("video/") ? "▶" : "▤";
+        host.appendChild(icon);
+    }
+
+    const details = document.createElement("span");
+    details.className = "attachment-preview-details";
+    const name = document.createElement("strong");
+    name.textContent = file.name || "Fichier joint";
+    const meta = document.createElement("small");
+    meta.textContent = `${mime.startsWith("image/") ? "Image" : mime === "application/pdf" ? "Document PDF" : "Document"} · ${formatFileSize(file.size)}`;
+    details.append(name, meta);
+
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "attachment-remove";
@@ -1425,7 +1546,7 @@ function renderAttachmentPreview() {
         state.selectedFile = null;
         renderAttachmentPreview();
     });
-    host.append(label, remove);
+    host.append(details, remove);
 }
 
 
@@ -1501,8 +1622,8 @@ function setConnectionStatus(connected) {
 
     console.log(
         state.connection
-            ? "STEM AI : connexion disponible."
-            : "STEM AI : connexion indisponible."
+            ? "STEM : connexion disponible."
+            : "STEM : connexion indisponible."
     );
 }
 
