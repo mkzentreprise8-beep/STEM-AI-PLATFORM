@@ -1165,8 +1165,9 @@ textarea:focus-visible {
    ====================================================== */
 .language-control{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px;padding:0 5px}
 .language-control select{max-width:112px;background:#303030;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:7px 6px;font-size:11px;outline:none}
-.speak-toggle.active,.live-mode-button.active{background:#294b3a!important;border-color:#3f8b62!important;color:#d9ffe8!important}
-.live-mode-button{border:1px solid var(--border);border-radius:9px;background:#292929;color:var(--text);padding:8px 11px;font-size:12px;cursor:pointer;white-space:nowrap;transition:background .2s,border-color .2s}
+.speak-toggle.active,.audio-mode-button.active{background:#294b3a!important;border-color:#3f8b62!important;color:#d9ffe8!important}
+.audio-mode-button{border:1px solid var(--border);border-radius:50%;background:#292929;color:var(--text);cursor:pointer;transition:background .2s,border-color .2s}
+.audio-mode-button svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .live-status{display:flex;align-items:center;justify-content:center;gap:10px;padding:9px 12px;margin:0 auto 8px;width:min(100%,760px);border:1px solid #3c654e;border-radius:12px;background:#1e3026;color:#d9ffe5;font-size:12px}
 .live-status[hidden]{display:none}
 .live-pulse{width:8px;height:8px;border-radius:50%;background:#63d88d;box-shadow:0 0 0 0 #63d88d80;animation:stem-live-pulse 1.5s infinite}
@@ -1181,6 +1182,18 @@ textarea:focus-visible {
 .message-text code{background:#30343a;border:1px solid #41464d;border-radius:5px;padding:2px 5px;font-family:ui-monospace,monospace;font-size:.9em}
 .message-code{white-space:pre;overflow:auto;background:#111315;border:1px solid #393d42;border-radius:10px;padding:14px;margin:12px 0;color:#e8e8e8;font-size:13px;line-height:1.6}
 .message-code code{background:transparent;border:0;padding:0}
-@media(max-width:650px){.language-control{gap:3px}.language-control span{display:none}.language-control select{max-width:95px}.live-mode-button{padding:8px 8px;font-size:11px}.composer-tools{gap:5px}}
+@media(max-width:650px){.language-control{gap:3px}.language-control span{display:none}.language-control select{max-width:95px}.composer-tools{gap:5px}}
 
 .message-text ol{padding-left:24px;margin:8px 0 15px}.message-text ol li{padding:3px 0;line-height:1.7}.message-table-wrap{max-width:100%;overflow-x:auto;margin:12px 0 16px;border:1px solid var(--border);border-radius:9px}.message-table{border-collapse:collapse;width:100%;font-size:13px;min-width:300px}.message-table th,.message-table td{padding:9px 11px;text-align:left;border-bottom:1px solid var(--border)}.message-table th{background:#303030;font-weight:700}.message-table tr:last-child td{border-bottom:0}
+
+
+/* STEM AI 0.10.2 — PARAMÈTRES PERSONNALISABLES */
+.settings-overlay{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.72)}
+.settings-overlay[hidden]{display:none}
+.settings-dialog{width:min(100%,460px);max-height:90vh;overflow:auto;background:#202124;color:var(--text);border:1px solid var(--border);border-radius:18px;padding:22px;box-shadow:0 24px 70px rgba(0,0,0,.45)}
+.settings-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:22px}.settings-header h2{margin:0 0 5px;font-size:21px}.settings-header p,.settings-hint{margin:0;color:var(--muted);font-size:12px}
+.settings-close{border:0;background:transparent;color:var(--text);font-size:27px;cursor:pointer;line-height:1}
+.settings-field{display:flex;flex-direction:column;gap:9px;margin:17px 0;font-size:13px;font-weight:600}.settings-field select{width:100%;padding:12px;background:#303236;color:var(--text);border:1px solid var(--border);border-radius:10px;font:inherit}.settings-field input[type=range]{width:100%;accent-color:#7c9cff}.settings-field strong{font-size:12px;color:#a9c0ff}.settings-hint{display:flex;justify-content:space-between;font-weight:400}.settings-actions{display:flex;justify-content:flex-end;margin-top:22px}.settings-actions button{padding:11px 18px;border:0;border-radius:10px;background:#e8e8e8;color:#171717;font-weight:700;cursor:pointer}
+
+/* STEM AI 0.10.3 — ACCÈS VOCAL ET RÉGLAGE LIVE */
+.settings-live-card{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px;margin:8px 0 18px;border:1px solid var(--border);border-radius:12px;background:#292c31}.settings-live-card strong{font-size:13px}.settings-live-card p{margin:5px 0 0;color:var(--muted);font-size:12px;line-height:1.5}.settings-live-button{flex:none;padding:10px 13px;border:0;border-radius:9px;background:#e8e8e8;color:#171717;font-weight:700;cursor:pointer}
