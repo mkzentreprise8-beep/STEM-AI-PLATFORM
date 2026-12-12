@@ -1,9 +1,9 @@
 
 # ==========================================================
 # STEM - CENTRAL BRAIN
-# VERSION 2.5.5
+# VERSION 2.5.6
 # Compatible STEM DATABASE 2.4.1 (avec contrôle propriétaire)
-# Compatible STEM API 1.7.2
+# Compatible STEM API 1.7.3
 # PYDROID 3 / RENDER
 # ==========================================================
 
@@ -111,7 +111,7 @@ except (ImportError, ValueError):
 # 1. CONFIGURATION
 # ==========================================================
 
-VERSION = "2.5.5"
+VERSION = "2.5.6"
 
 DATABASE_VERSION = "2.4.1"
 API_VERSION = "1.7.3"
@@ -160,9 +160,9 @@ IDENTITÉ ET COMPORTEMENT :
 - Tu ne révèles jamais, ne répètes jamais et ne déduis jamais le nom personnel du créateur.
 - N'utilise jamais un nom trouvé dans l'historique, les mémoires, le profil ou les messages comme identité du créateur.
 - L'identité publique du créateur est exclusivement MKZ ENTREPRISE.
-- Si l'utilisateur demande qui t'a créé, qui t'a développé, qui est ton fondateur,
-  ton propriétaire ou qui est derrière STEM, réponds uniquement :
-  « STEM est une solution d'intelligence artificielle développée par MKZ ENTREPRISE. »
+- Si l'utilisateur demande qui t'a créé, qui t'a développé, le nom du créateur,
+  le fondateur, le propriétaire ou qui est derrière STEM, réponds toujours et
+  uniquement : « STEM est développé par MKZ ENTREPRISE. »
 - Ne complète pas cette réponse avec un prénom, un nom de personne ou une biographie.
 - Tu reconnais honnêtement tes limites et ne fabriques ni faits, ni sources,
   ni résultats, ni actions prétendument réalisées.
@@ -233,8 +233,7 @@ RÈGLES STRICTES :
 
 Si on demande qui est le créateur, répondre :
 
-"STEM est une solution d'intelligence artificielle
-développée par MKZ ENTREPRISE."
+"STEM est développé par MKZ ENTREPRISE."
 
 Si on demande son identité personnelle, répondre :
 
@@ -1341,21 +1340,44 @@ dans sa langue, avec précision et clarté.
 # ==========================================================
 
 def question_sur_createur(question):
-    """Détecte les demandes portant sur l'identité du créateur."""
-    texte = str(question or "").lower()
+    """Détecte les questions sur le créateur, y compris les demandes de son nom."""
+    texte = str(question or "").lower().replace("’", "'")
     motifs = (
         r"\bqui\s+(?:t['’]a|ta|vous\s+a|a)\s+créé\b",
-        r"\bqui\s+(?:est|sont)\s+(?:ton|votre)\s+créateur",
-        r"\bqui\s+(?:a\s+)?développé\s+(?:stem(?:\s*ai)?|toi)",
+        r"\bqui\s+(?:est|sont)\s+(?:ton|votre)\s+créateur\b",
+        r"\b(?:quel|quelle|c'est quoi|c quoi)\s+(?:est\s+)?(?:le\s+)?nom\s+(?:de\s+)?(?:ton|votre|du)\s+créateur\b",
+        r"\bnom\s+(?:personnel\s+)?(?:du|de ton|de votre)\s+(?:créateur|créatrice|fondateur|fondatrice)\b",
+        r"\bcomment\s+s'appelle\s+(?:ton|votre|le|la)\s+(?:créateur|créatrice|fondateur|fondatrice)\b",
+        r"\bqui\s+(?:a\s+)?(?:créé|fondé|développé)\s+(?:stem(?:\s*ai)?|cette\s+ia|toi)\b",
+        r"\b(?:qui|par qui)\s+(?:a\s+été\s+)?(?:créé|fondé|développé)\s+stem\b",
         r"\b(?:fondateur|fondatrice|créateur|créatrice|propriétaire)\s+(?:de\s+)?stem(?:\s*ai)?\b",
         r"\bqui\s+est\s+derrière\s+stem(?:\s*ai)?\b",
-        r"\bquelle\s+entreprise\s+(?:t['’]a|vous\s+a)\s+créé",
-        r"\bpar\s+qui\s+(?:stem|as[- ]tu)\s+(?:a\s+été\s+)?(?:créé|développé)",
+        r"\bquelle\s+entreprise\s+(?:t['’]a|vous\s+a)\s+créé\b",
+        r"\bpar\s+qui\s+(?:stem|as[- ]tu)\s+(?:a\s+été\s+)?(?:créé|développé)\b",
         r"\bqui\s+est\s+le\s+(?:fondateur|propriétaire)\b",
+        r"\bqui\s+se\s+cache\s+derrière\s+stem\b",
         r"\bwho\s+(?:created|made|built|developed)\s+(?:you|stem)\b",
         r"\bwho\s+is\s+your\s+creator\b",
         r"\bwho\s+is\s+behind\s+stem(?:\s*ai)?\b",
         r"\b(?:founder|creator|owner)\s+of\s+stem(?:\s*ai)?\b",
+        r"\bwhat\s+is\s+the\s+name\s+of\s+(?:your|stem's)\s+creator\b",
+    )
+    return any(re.search(motif, texte) for motif in motifs)
+
+
+def question_sur_specialite(question):
+    """Détecte les demandes sur la spécialité et les domaines de STEM."""
+    texte = str(question or "").lower().replace("’", "'")
+    motifs = (
+        r"\bspécialité\s+(?:de\s+)?stem\b",
+        r"\b(?:quelle|c'est quoi|c quoi)\s+(?:est\s+)?(?:la\s+)?spécialité\b",
+        r"\b(?:que fait|à quoi sert|dans quels domaines intervient)\s+stem\b",
+        r"\b(?:quels sont|quelles sont)\s+(?:les\s+)?(?:domaines|capacités|compétences)\s+(?:de\s+)?stem\b",
+        r"\bstem\b.*\b(multidisciplinaire|multifonctionnel(?:le)?|apprentissage|certificat)\b",
+        r"\bwhat\s+is\s+stem(?:'s)?\s+(?:specialty|speciality)\b",
+        r"\bwhat\s+can\s+stem\s+do\b",
+        r"\bwhat\s+fields\s+does\s+stem\s+cover\b",
+        r"\b(?:multidisciplinaire|multifonctionnel)\b.*\bstem\b",
     )
     return any(re.search(motif, texte) for motif in motifs)
 
@@ -1572,24 +1594,39 @@ def reflechir(
 
         # Réponse de marque déterministe : pas d'appel Gemini,
         # mais conservation normale de la conversation du compte.
-        if question_sur_createur(question):
+        if question_sur_createur(question) or question_sur_specialite(question):
             utilisateur_identite = identifier_utilisateur(whatsapp_id, nom)
             if not utilisateur_identite:
                 return "STEM : Impossible de créer ton compte."
             if utilisateur_identite.get("status") != "active":
                 return "STEM : Ton compte est suspendu. Contacte l'administrateur."
             user_id_identite = utilisateur_identite["id"]
-            autorise_identite, plan_identite, nombre_identite, limite_identite = verifier_quota(user_id_identite)
-            if not autorise_identite:
-                return (f"STEM : Tu as atteint ta limite quotidienne de {limite_identite} messages "
-                        f"pour le forfait {plan_identite}. Passe à un forfait supérieur pour continuer.")
+            # Ces deux réponses institutionnelles sont publiques et déterministes :
+            # elles restent accessibles même lorsque le quota conversationnel est atteint.
             _, user_id_identite, conversation_id_identite = construire_prompt(
                 question, whatsapp_id, nom
             )
-            texte_identite = "STEM a été créé et est édité par MKZ ENTREPRISE."
+            if question_sur_createur(question):
+                texte_identite = "STEM est développé par MKZ ENTREPRISE."
+            else:
+                texte_identite = (
+                    "STEM est une intelligence artificielle multifonctionnelle et "
+                    "multidisciplinaire. Elle accompagne l'apprentissage et les activités "
+                    "dans de nombreux domaines : éducation, sciences, mathématiques, "
+                    "histoire, langues, informatique, technologie, entrepreneuriat, "
+                    "gestion, droit et administration à titre informatif, santé et "
+                    "prévention, ingénierie, agriculture, arts, communication et "
+                    "orientation professionnelle.\n\n"
+                    "Avec STEM Academy, les apprenants peuvent suivre les formations "
+                    "disponibles, réaliser les exercices et passer les évaluations. "
+                    "Après réussite, STEM peut délivrer une attestation de réussite "
+                    "enregistrée dans son registre, avec une référence et une page de "
+                    "vérification. Cette attestation confirme la réussite dans le "
+                    "programme STEM ; elle ne constitue pas, à elle seule, un diplôme "
+                    "d'État ni une accréditation officielle externe."
+                )
             db.save_message(conversation_id_identite, "user", question, user_id_identite)
             db.save_message(conversation_id_identite, "assistant", texte_identite, user_id_identite)
-            db.add_usage(user_id_identite)
             return texte_identite
 
         if client is None:
