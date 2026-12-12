@@ -1050,7 +1050,20 @@ const ACADEMY_COURSE = {
 };
 
 function academyProgressKey(){ return `academy_${ACADEMY_COURSE.id}`; }
-function academyGetProgress(){ try{return JSON.parse(localStorage.getItem(accountStorageKey(academyProgressKey()))||"{}");}catch(_){return {};}}
+function academyGetProgress(){
+    try{
+        const progress=JSON.parse(localStorage.getItem(accountStorageKey(academyProgressKey()))||"{}");
+        // Les anciens certificats locaux n'ont pas de référence serveur.
+        // L'apprenant repasse l'évaluation pour obtenir une référence vérifiable.
+        if(progress.completed && !/^STEM-\d{4}-[A-F0-9]{12}$/.test(progress.serial||"")){
+            progress.completed=false;
+            progress.lesson=3;
+            progress.legacyCertificate=true;
+            localStorage.setItem(accountStorageKey(academyProgressKey()),JSON.stringify(progress));
+        }
+        return progress;
+    }catch(_){return {};}
+}
 function academySaveProgress(value){ try{localStorage.setItem(accountStorageKey(academyProgressKey()),JSON.stringify(value));}catch(e){showNotification("Impossible d'enregistrer la progression sur cet appareil.","error");}}
 
 function openAcademy(){
@@ -1073,14 +1086,54 @@ function renderAcademyContent(){
 }
 function startAcademyQuiz(){
     const host=document.getElementById("academyContent");if(!host)return;
-    host.innerHTML=`<div class="academy-lesson"><div class="academy-step">ÉVALUATION FINALE</div><h3>Vérifiez vos acquis</h3><form id="academyQuiz">${ACADEMY_COURSE.questions.map((q,i)=>`<fieldset class="academy-question"><legend>${i+1}. ${q.q}</legend>${q.a.map((a,j)=>`<label><input type="radio" name="q${i}" value="${j}" required> ${a}</label>`).join("")}</fieldset>`).join("")}<button class="academy-primary" type="submit">Valider mes réponses</button></form></div>`;
-    document.getElementById("academyQuiz").onsubmit=e=>{e.preventDefault();let score=0;ACADEMY_COURSE.questions.forEach((q,i)=>{if(Number(new FormData(e.target).get(`q${i}`))===q.correct)score++;});if(score===ACADEMY_COURSE.questions.length){const name=document.body.dataset.accountName||"Participant";const serial="MKZ-IA-"+new Date().getFullYear()+"-"+Math.random().toString(36).slice(2,8).toUpperCase();academySaveProgress({lesson:3,completed:true,score,serial,name,date:new Date().toISOString()});renderAcademyContent();}else{showNotification(`Résultat : ${score}/${ACADEMY_COURSE.questions.length}. Relisez les leçons et recommencez.`,"error");}};
+    const legacyNote=academyGetProgress().legacyCertificate?'<p class="academy-note">Pour obtenir une attestation inscrite au registre central STEM, veuillez repasser cette évaluation.</p>':'';
+    host.innerHTML=`<div class="academy-lesson">${legacyNote}<div class="academy-step">ÉVALUATION FINALE</div><h3>Vérifiez vos acquis</h3><form id="academyQuiz">${ACADEMY_COURSE.questions.map((q,i)=>`<fieldset class="academy-question"><legend>${i+1}. ${q.q}</legend>${q.a.map((a,j)=>`<label><input type="radio" name="q${i}" value="${j}" required> ${a}</label>`).join("")}</fieldset>`).join("")}<button class="academy-primary" type="submit">Valider mes réponses</button></form></div>`;
+    document.getElementById("academyQuiz").onsubmit=async e=>{
+        e.preventDefault();
+        let score=0;
+        ACADEMY_COURSE.questions.forEach((q,i)=>{
+            if(Number(new FormData(e.target).get(`q${i}`))===q.correct)score++;
+        });
+        if(score!==ACADEMY_COURSE.questions.length){
+            showNotification(`Résultat : ${score}/${ACADEMY_COURSE.questions.length}. Relisez les leçons et recommencez.`,"error");
+            return;
+        }
+        const submit=e.target.querySelector('button[type="submit"]');
+        if(submit){submit.disabled=true;submit.textContent="Enregistrement du certificat…";}
+        try{
+            const response=await fetch("/web/academy/certificates",{
+                method:"POST",
+                credentials:"same-origin",
+                headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({
+                    course_id:ACADEMY_COURSE.id,
+                    answers:ACADEMY_COURSE.questions.map((q,i)=>Number(new FormData(e.target).get(`q${i}`)))
+                })
+            });
+            const data=await response.json();
+            if(!response.ok || data.status!=="issued" || !data.certificate){
+                throw new Error(data.detail||"Le registre STEM n'a pas confirmé le certificat.");
+            }
+            const cert=data.certificate;
+            academySaveProgress({
+                lesson:3,completed:true,score,
+                serial:cert.certificate_code,
+                name:cert.learner_name,
+                date:cert.issued_at,
+                verificationPath:data.verification_path
+            });
+            renderAcademyContent();
+        }catch(error){
+            if(submit){submit.disabled=false;submit.textContent="Valider mes réponses";}
+            showNotification(error.message||"Impossible d'enregistrer le certificat sur le serveur.","error");
+        }
+    };
 }
 function printAcademyCertificate(){
     const p=academyGetProgress();if(!p.completed)return;
     const w=window.open("","_blank");if(!w){showNotification("Autorisez les fenêtres pop-up pour imprimer le certificat.","error");return;}
     const date=new Date(p.date).toLocaleDateString("fr-FR");
-    w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Certificat STEM Academy</title><style>*{box-sizing:border-box}body{margin:0;background:#f2f3f5;font-family:Georgia,serif;color:#172033}.sheet{width: min(1100px,94vw);min-height:760px;margin:35px auto;background:white;border:14px double #b28b45;padding:65px;text-align:center;position:relative}.brand{font:700 15px Arial;letter-spacing:5px;color:#8b6a2e}.eyebrow{margin-top:65px;letter-spacing:7px;color:#8b6a2e;font:13px Arial}.title{font-size:48px;margin:18px 0}.name{font-size:38px;font-style:italic;border-bottom:1px solid #b28b45;padding:15px}.course{font-size:22px;line-height:1.5;margin:30px auto;max-width:760px}.seal{margin:35px auto;border:2px solid #b28b45;border-radius:50%;width:112px;height:112px;display:grid;place-items:center;color:#8b6a2e;font: bold 13px Arial}.meta{font:12px Arial;color:#596273;margin-top:35px}.issuer{font:bold 16px Arial;letter-spacing:2px;margin-top:30px}@media print{body{background:white}.sheet{margin:0;width:100%;min-height:100vh;box-shadow:none}}</style></head><body><main class="sheet"><div class="brand">STEM ACADEMY</div><div class="eyebrow">CERTIFICAT DE RÉUSSITE</div><h1 class="title">Attestation de formation</h1><p>Ce certificat est décerné à</p><div class="name">${escapeCertificate(p.name)}</div><p class="course">Pour avoir suivi et réussi la formation<br><strong>${escapeCertificate(ACADEMY_COURSE.title)}</strong><br>avec un résultat de ${p.score}/3.</p><div class="seal">FORMATION<br>VALIDÉE</div><div class="issuer">MKZ ENTREPRISE</div><div class="meta">Délivré le ${date} · Référence ${p.serial}<br>Attestation locale STEM Academy — vérification serveur non activée.</div></main><script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close();
+    w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Certificat STEM Academy</title><style>*{box-sizing:border-box}body{margin:0;background:#f2f3f5;font-family:Georgia,serif;color:#172033}.sheet{width: min(1100px,94vw);min-height:760px;margin:35px auto;background:white;border:14px double #b28b45;padding:65px;text-align:center;position:relative}.brand{font:700 15px Arial;letter-spacing:5px;color:#8b6a2e}.eyebrow{margin-top:65px;letter-spacing:7px;color:#8b6a2e;font:13px Arial}.title{font-size:48px;margin:18px 0}.name{font-size:38px;font-style:italic;border-bottom:1px solid #b28b45;padding:15px}.course{font-size:22px;line-height:1.5;margin:30px auto;max-width:760px}.seal{margin:35px auto;border:2px solid #b28b45;border-radius:50%;width:112px;height:112px;display:grid;place-items:center;color:#8b6a2e;font: bold 13px Arial}.meta{font:12px Arial;color:#596273;margin-top:35px}.issuer{font:bold 16px Arial;letter-spacing:2px;margin-top:30px}@media print{body{background:white}.sheet{margin:0;width:100%;min-height:100vh;box-shadow:none}}</style></head><body><main class="sheet"><div class="brand">STEM ACADEMY</div><div class="eyebrow">CERTIFICAT DE RÉUSSITE</div><h1 class="title">Attestation de formation</h1><p>Ce certificat est décerné à</p><div class="name">${escapeCertificate(p.name)}</div><p class="course">Pour avoir suivi et réussi la formation<br><strong>${escapeCertificate(ACADEMY_COURSE.title)}</strong><br>avec un résultat de ${p.score}/3.</p><div class="seal">FORMATION<br>VALIDÉE</div><div class="issuer">MKZ ENTREPRISE</div><img src="${window.location.origin}/certificates/qr/${encodeURIComponent(p.serial)}" alt="QR code de vérification" style="width:116px;height:116px;object-fit:contain;margin:12px auto"><div class="meta">Délivré le ${date} · Référence ${escapeCertificate(p.serial)}<br>Vérification publique : ${escapeCertificate(new URL(p.verificationPath||("/certificates/verify/"+p.serial),window.location.origin).href)}</div></main><script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close();
 }
 function escapeCertificate(value){return String(value||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 
