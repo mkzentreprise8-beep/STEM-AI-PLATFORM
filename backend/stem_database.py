@@ -1,6 +1,6 @@
 
 # ==========================================================
-# STEM AI - DATABASE
+# STEM - DATABASE
 # VERSION 2.4.1
 # SQLite LOCAL + PostgreSQL RENDER
 # Compatible STEM BRAIN 2.4.x
@@ -1997,7 +1997,7 @@ if __name__ == "__main__":
     try:
 
         print("=" * 45)
-        print("          STEM AI DATABASE 2.4.1")
+        print("          STEM DATABASE 2.4.1")
         print("=" * 45)
 
         print("\nBase :", db.health_check())

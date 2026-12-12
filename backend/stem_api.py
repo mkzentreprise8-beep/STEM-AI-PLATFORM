@@ -1,6 +1,6 @@
 
 # ==========================================================
-# STEM AI - CENTRAL API
+# STEM - CENTRAL API
 # VERSION 1.7.1
 # CONNECTEE A STEM BRAIN 2.5.2
 # COMPATIBLE STEM DATABASE 2.4.0+
@@ -82,7 +82,7 @@ JWT_ISSUER = "stem-ai"
 JWT_AUDIENCE = "stem-ai-app"
 
 JWT_LIFETIME_SECONDS = int(
-    os.getenv("JWT_LIFETIME_SECONDS", "86400")
+    os.getenv("JWT_LIFETIME_SECONDS", "2592000")
 )
 
 PBKDF2_ITERATIONS = 310000
@@ -171,7 +171,7 @@ def _create_access_token(user: dict):
 
     expires = now + max(
         900,
-        min(JWT_LIFETIME_SECONDS, 604800)
+        min(JWT_LIFETIME_SECONDS, 2592000)
     )
 
     jti = uuid4().hex
@@ -795,7 +795,7 @@ def verifier_cle_admin(admin_key: str):
 async def lifespan(app: FastAPI):
 
     logger.info(
-        "Initialisation de STEM AI API %s...",
+        "Initialisation de STEM API %s...",
         API_VERSION
     )
 
@@ -826,7 +826,7 @@ async def lifespan(app: FastAPI):
             _jwt_secret()
 
         logger.info(
-            "STEM AI initialisé avec succès."
+            "STEM initialisé avec succès."
         )
 
         yield
@@ -834,7 +834,7 @@ async def lifespan(app: FastAPI):
     except Exception:
 
         logger.exception(
-            "Erreur pendant l'initialisation de STEM AI."
+            "Erreur pendant l'initialisation de STEM."
         )
 
         raise
@@ -842,7 +842,7 @@ async def lifespan(app: FastAPI):
     finally:
 
         logger.info(
-            "Arrêt de STEM AI..."
+            "Arrêt de STEM..."
         )
 
         try:
@@ -872,9 +872,9 @@ async def lifespan(app: FastAPI):
 # ==========================================================
 
 app = FastAPI(
-    title="STEM AI API",
+    title="STEM API",
     description=(
-        "API centrale de STEM AI. "
+        "API centrale de STEM. "
         "Gestion de l'intelligence artificielle, "
         "des utilisateurs, abonnements et paiements."
     ),
@@ -1141,7 +1141,7 @@ def app_chat(
             )
 
         return {
-            "service": "STEM AI",
+            "service": "STEM",
             "response": str(answer),
             "user": _public_user(user)
         }
@@ -1157,7 +1157,7 @@ def app_chat(
 
         raise HTTPException(
             status_code=500,
-            detail="Erreur interne de STEM AI."
+            detail="Erreur interne de STEM."
         )
 
 
@@ -1170,7 +1170,10 @@ async def app_analyze(
     """Analyse un fichier pour le compte authentifié, sans exposer d'identifiant client."""
     allowed_types = {
         "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif",
-        "application/pdf", "text/plain", "text/csv",
+        "application/pdf", "text/plain", "text/markdown", "application/json", "text/csv",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/mp3",
         "audio/wav", "audio/x-wav", "audio/aac", "audio/flac",
         "video/mp4", "video/mpeg", "video/mov", "video/quicktime", "video/webm"
@@ -1180,14 +1183,20 @@ async def app_analyze(
     extension_mime = {
         "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp",
         "heic": "image/heic", "heif": "image/heif", "pdf": "application/pdf",
-        "txt": "text/plain", "csv": "text/csv", "webm": "audio/webm", "ogg": "audio/ogg",
-        "opus": "audio/ogg", "m4a": "audio/mp4", "mp3": "audio/mpeg", "wav": "audio/wav",
-        "aac": "audio/aac", "flac": "audio/flac", "mp4": "video/mp4", "mov": "video/quicktime"
+        "txt": "text/plain", "md": "text/markdown", "json": "application/json", "csv": "text/csv",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "webm": "audio/webm", "ogg": "audio/ogg", "opus": "audio/ogg", "m4a": "audio/mp4",
+        "mp3": "audio/mpeg", "wav": "audio/wav", "aac": "audio/aac", "flac": "audio/flac",
+        "mp4": "video/mp4", "mov": "video/quicktime"
     }
     if mime_type in ("", "application/octet-stream"):
         mime_type = extension_mime.get(extension, mime_type)
     if mime_type == "image/jpg":
         mime_type = "image/jpeg"
+    if mime_type not in allowed_types and extension in extension_mime:
+        mime_type = extension_mime[extension]
     if mime_type not in allowed_types:
         raise HTTPException(
             status_code=415,
@@ -1207,7 +1216,7 @@ async def app_analyze(
             user["whatsapp_id"],
             user.get("display_name") or "Utilisateur"
         )
-        return {"service": "STEM AI", "response": str(answer), "user": _public_user(user)}
+        return {"service": "STEM", "response": str(answer), "user": _public_user(user)}
     except HTTPException:
         raise
     except Exception:
@@ -1471,12 +1480,12 @@ def app_delete_memory(
 def accueil():
 
     return {
-        "service": "STEM AI",
+        "service": "STEM",
         "status": "online",
         "version": API_VERSION,
         "brain_version": BRAIN_VERSION,
         "database_version": DATABASE_VERSION,
-        "message": "Bienvenue sur STEM AI API",
+        "message": "Bienvenue sur STEM API",
         "creator": "MKZ ENTREPRISE"
     }
 
@@ -1490,7 +1499,7 @@ def verifier_serveur():
 
     return {
         "status": "healthy",
-        "service": "STEM AI",
+        "service": "STEM",
         "version": API_VERSION,
         "date": datetime.now(
             timezone.utc
@@ -1515,7 +1524,7 @@ def system_info(
     db = obtenir_base()
 
     return {
-        "service": "STEM AI",
+        "service": "STEM",
         "version": API_VERSION,
         "brain_version": BRAIN_VERSION,
         "database_version": DATABASE_VERSION,
@@ -1567,7 +1576,7 @@ def verifier_base(
 
         return {
             **resultat,
-            "database": "STEM AI",
+            "database": "STEM",
             "date": datetime.now(
                 timezone.utc
             ).isoformat()
@@ -1632,7 +1641,7 @@ def discuter(
             )
 
         return ChatResponse(
-            service="STEM AI",
+            service="STEM",
             user=nom,
             response=str(reponse)
         )
@@ -1648,7 +1657,7 @@ def discuter(
 
         raise HTTPException(
             status_code=500,
-            detail="Erreur interne de STEM AI."
+            detail="Erreur interne de STEM."
         )
 
 
@@ -2552,7 +2561,7 @@ def tableau_de_bord(
     )
 
     return {
-        "service": "STEM AI",
+        "service": "STEM",
         "version": API_VERSION,
         "date": datetime.now(
             timezone.utc
