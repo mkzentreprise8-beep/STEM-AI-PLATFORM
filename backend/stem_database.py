@@ -1,7 +1,7 @@
 
 # ==========================================================
 # STEM - DATABASE
-# VERSION 2.4.1
+# VERSION 2.4.2
 # SQLite LOCAL + PostgreSQL RENDER
 # Compatible STEM BRAIN 2.5.x
 # Compatible STEM API 1.7.x
@@ -1772,6 +1772,87 @@ class StemDatabase:
         """, (whatsapp_id,))
 
         self._commit()
+        return True
+
+    @synchronized
+    def definir_role_utilisateur(self, user_id, role):
+        user_id = self._validate_user_id(user_id)
+        if role not in ("user", "admin"):
+            raise ValueError("Rôle invalide.")
+        self._execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+        self._commit()
+        return bool(self.get_user_by_id(user_id))
+
+    @synchronized
+    def administrer_liste_utilisateurs(self, recherche=""):
+        recherche = str(recherche or "").strip().lower()
+        like = f"%{recherche}%"
+        rows = self._execute("""
+            SELECT u.id, u.whatsapp_id, u.display_name, u.email,
+                   u.role, u.status, u.created_at,
+                   s.plan, s.status AS subscription_status,
+                   s.currency, s.start_date, s.end_date,
+                   COALESCE(us.message_count, 0) AS messages_today,
+                   (SELECT MAX(a.created_at) FROM auth_sessions a
+                    WHERE a.user_id = u.id) AS last_session_at
+            FROM users u
+            LEFT JOIN subscriptions s ON s.user_id = u.id
+            LEFT JOIN usage us ON us.user_id = u.id
+                 AND us.usage_date = ?
+            WHERE (? = '' OR LOWER(COALESCE(u.email,'')) LIKE ?
+                   OR LOWER(COALESCE(u.display_name,'')) LIKE ?
+                   OR CAST(u.id AS TEXT) LIKE ?
+                   OR LOWER(u.whatsapp_id) LIKE ?)
+            ORDER BY u.id DESC
+            LIMIT 500
+        """, (date.today().isoformat(), recherche, like, like, like, like)).fetchall()
+        return self._rows(rows)
+
+    @synchronized
+    def administrer_modifier_compte(self, user_id, email=None, display_name=None):
+        user_id = self._validate_user_id(user_id)
+        user = self.get_user_by_id(user_id)
+        if not user:
+            return False
+        if email is not None:
+            email = str(email).strip().lower()
+            if email and ("@" not in email or len(email) > 254):
+                raise ValueError("Adresse e-mail invalide.")
+            exists = self.get_user_by_email(email) if email else None
+            if exists and int(exists["id"]) != user_id:
+                raise ValueError("Cette adresse e-mail est déjà utilisée.")
+            self._execute("UPDATE users SET email = ?, whatsapp_id = ? WHERE id = ?",
+                          (email or None, ("APP:" + email) if email else user["whatsapp_id"], user_id))
+        if display_name is not None:
+            display_name = str(display_name).strip()
+            if len(display_name) < 2 or len(display_name) > 100:
+                raise ValueError("Nom invalide.")
+            self._execute("UPDATE users SET display_name = ? WHERE id = ?", (display_name, user_id))
+        self._commit()
+        return True
+
+    @synchronized
+    def administrer_definir_mot_de_passe(self, user_id, password_hash):
+        user_id = self._validate_user_id(user_id)
+        self._execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
+        self._commit()
+        self.revoke_all_auth_sessions(user_id)
+        return True
+
+    @synchronized
+    def administrer_statut_compte(self, user_id, status):
+        user_id = self._validate_user_id(user_id)
+        if status not in ("active", "suspended"):
+            raise ValueError("Statut invalide.")
+        user = self.get_user_by_id(user_id)
+        if not user:
+            return False
+        if user.get("role") == "admin" and status == "suspended":
+            raise ValueError("Impossible de suspendre un compte administrateur.")
+        self._execute("UPDATE users SET status = ? WHERE id = ?", (status, user_id))
+        self._commit()
+        if status == "suspended":
+            self.revoke_all_auth_sessions(user_id)
         return True
 
     # ======================================================

@@ -53,7 +53,7 @@ except ImportError:
 # CONFIGURATION
 # ==========================================================
 
-API_VERSION = "1.7.3"
+API_VERSION = "1.8.0"
 
 BRAIN_VERSION = getattr(
     brain,
@@ -956,6 +956,14 @@ class AppChatRequest(BaseModel):
 # AUTHENTIFICATION DE L'APPLICATION
 # ==========================================================
 
+def _promouvoir_admin_configure(db, user):
+    admin_email = os.getenv("STEM_ADMIN_EMAIL", "").strip().lower()
+    if admin_email and str(user.get("email") or "").lower() == admin_email and user.get("role") != "admin":
+        db.definir_role_utilisateur(user["id"], "admin")
+        user = db.get_user_by_email(admin_email) or user
+    return user
+
+
 @app.post("/auth/register")
 def auth_register(data: RegisterRequest):
 
@@ -1022,6 +1030,7 @@ def auth_register(data: RegisterRequest):
             detail="Création du compte impossible."
         )
 
+    user = _promouvoir_admin_configure(db, user)
     token, jti, expires_at = _create_access_token(user)
 
     db.create_auth_session(
@@ -1061,6 +1070,8 @@ def auth_login(data: LoginRequest):
             status_code=401,
             detail="Identifiants incorrects."
         )
+
+    user = _promouvoir_admin_configure(db, user)
 
     if user.get("status") != "active":
         raise HTTPException(
@@ -1108,6 +1119,75 @@ def auth_me(
     return {
         "user": _public_user(user)
     }
+
+
+# ==========================================================
+# ADMINISTRATION DES COMPTES — ACCÈS STRICTEMENT ADMIN
+# ==========================================================
+
+@app.get("/admin/overview")
+def admin_overview(user: dict = Depends(_require_app_admin)):
+    db = obtenir_base()
+    stats = db.get_user_statistics()
+    return {"statistics": stats, "admin": {"id": user["id"], "email": user["email"]}}
+
+
+@app.get("/admin/users")
+def admin_users(q: str = Query(default="", max_length=120), user: dict = Depends(_require_app_admin)):
+    rows = obtenir_base().administrer_liste_utilisateurs(q)
+    return {"users": rows, "total": len(rows)}
+
+
+@app.patch("/admin/users/{user_id}")
+def admin_update_user(user_id: int, data: Dict[str, Any] = Body(...), admin: dict = Depends(_require_app_admin)):
+    db = obtenir_base()
+    target = db.get_user_by_id(user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
+    if target.get("role") == "admin" and user_id != admin["id"]:
+        raise HTTPException(status_code=403, detail="Modification d'un autre administrateur interdite.")
+    try:
+        if "email" in data or "name" in data:
+            db.administrer_modifier_compte(user_id, data.get("email") if "email" in data else None,
+                                           data.get("name") if "name" in data else None)
+        if "status" in data:
+            db.administrer_statut_compte(user_id, str(data["status"]))
+        if "plan" in data:
+            plan = str(data["plan"]).upper()
+            if plan not in ("FREE", "PLUS", "PREMIUM", "PRO"):
+                raise ValueError("Formule invalide.")
+            appeler_brain(["changer_abonnement"], user_id, plan,
+                          str(data.get("currency", "USD")).upper(), data.get("duration_days"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    logger.warning("ADMIN_ACTION actor=%s target=%s fields=%s", admin["id"], user_id, sorted(data.keys()))
+    return {"status": "updated", "user": db.get_user_by_id(user_id)}
+
+
+@app.post("/admin/users/{user_id}/reset-password")
+def admin_reset_password(user_id: int, data: Dict[str, Any] = Body(...), admin: dict = Depends(_require_app_admin)):
+    password = str(data.get("password", ""))
+    if len(password) < 12 or password.strip() != password:
+        raise HTTPException(status_code=422, detail="Le nouveau mot de passe doit contenir au moins 12 caractères sans espaces aux extrémités.")
+    db = obtenir_base()
+    target = db.get_user_by_id(user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
+    if target.get("role") == "admin":
+        raise HTTPException(status_code=403, detail="Réinitialisation d'un autre administrateur interdite.")
+    db.administrer_definir_mot_de_passe(user_id, _hash_password(password))
+    logger.warning("ADMIN_PASSWORD_RESET actor=%s target=%s", admin["id"], user_id)
+    return {"status": "password_reset_sessions_revoked"}
+
+
+@app.post("/admin/users/{user_id}/revoke-sessions")
+def admin_revoke_sessions(user_id: int, admin: dict = Depends(_require_app_admin)):
+    db = obtenir_base()
+    if not db.get_user_by_id(user_id):
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
+    db.revoke_all_auth_sessions(user_id)
+    logger.warning("ADMIN_REVOKE_SESSIONS actor=%s target=%s", admin["id"], user_id)
+    return {"status": "sessions_revoked"}
 
 
 # ==========================================================
