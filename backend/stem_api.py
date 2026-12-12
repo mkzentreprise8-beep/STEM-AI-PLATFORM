@@ -944,6 +944,11 @@ class LoginRequest(BaseModel):
     )
 
 
+class AdminControlLoginRequest(BaseModel):
+
+    whatsapp_id: str = Field(min_length=6, max_length=32)
+
+
 class AppChatRequest(BaseModel):
 
     message: str = Field(
@@ -1124,6 +1129,46 @@ def auth_me(
 # ==========================================================
 # ADMINISTRATION DES COMPTES — ACCÈS STRICTEMENT ADMIN
 # ==========================================================
+
+@app.post("/admin/control/login")
+async def admin_control_login(
+    payload: AdminControlLoginRequest,
+    x_admin_key: str = Header(default="", alias="X-Admin-Key")
+):
+    """Connexion admin par numéro propriétaire + clé API admin.
+
+    La clé n'est jamais renvoyée au navigateur ni enregistrée en base.
+    """
+    supplied_number = re.sub(r"\s+", "", payload.whatsapp_id or "")
+    _check_login_rate_limit("admin:" + supplied_number)
+    verifier_cle_admin(x_admin_key)
+
+    admin_number = os.getenv("ADMIN_WHATSAPP_ID", "0981588571").strip()
+    expected_number = re.sub(r"\s+", "", admin_number)
+
+    if not expected_number or not secrets.compare_digest(supplied_number, expected_number):
+        raise HTTPException(status_code=403, detail="Identifiants administrateur invalides.")
+
+    admin_email = os.getenv("STEM_ADMIN_EMAIL", "").strip().lower()
+    if not admin_email:
+        raise HTTPException(status_code=503, detail="STEM_ADMIN_EMAIL doit être configuré dans le service API.")
+
+    db = obtenir_base()
+    user = db.get_user_by_email(admin_email)
+    if not user:
+        raise HTTPException(status_code=404, detail="Compte propriétaire introuvable. Crée d'abord ce compte sur STEM.")
+    if user.get("status") != "active":
+        raise HTTPException(status_code=403, detail="Le compte administrateur est désactivé.")
+
+    if user.get("role") != "admin":
+        db.definir_role_utilisateur(user["id"], "admin")
+        user = db.get_user_by_email(admin_email) or user
+
+    token, jti, expires_at = _create_access_token(user)
+    db.create_auth_session(user["id"], jti, expires_at)
+
+    return {"access_token": token, "token_type": "bearer", "user": _public_user(user)}
+
 
 @app.get("/admin/overview")
 def admin_overview(user: dict = Depends(_require_app_admin)):
