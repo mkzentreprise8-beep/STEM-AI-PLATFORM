@@ -1240,3 +1240,171 @@ textarea:focus-visible {
     .attachment-preview.attachment-preview-card { margin:8px 8px 2px; padding:8px; }
     .message-attachment-image { max-height:210px; }
 }
+
+
+/* ======================================================
+   STEM 0.10.11 — NOIR PROFOND & INTERACTIONS FLUIDES
+   ====================================================== */
+:root {
+    color-scheme: dark;
+    --bg: #07080b;
+    --sidebar: #090a0e;
+    --surface: #15171c;
+    --surface-hover: #1d2026;
+    --border: #292d35;
+    --text: #f2f3f5;
+    --muted: #969ba6;
+    --accent: #f5f6f8;
+}
+
+html, body {
+    background-color: #07080b;
+}
+
+body {
+    background-color: #07080b;
+    background-image:
+        radial-gradient(ellipse at 50% 0%, rgba(83, 99, 130, .15) 0%, rgba(35, 43, 59, .07) 27%, transparent 58%),
+        radial-gradient(ellipse at 88% 48%, rgba(56, 72, 102, .075) 0%, transparent 42%),
+        radial-gradient(ellipse at 8% 82%, rgba(58, 66, 91, .06) 0%, transparent 38%);
+    background-attachment: fixed;
+}
+
+.app-container,
+.main-content,
+.chat-area,
+.composer-section {
+    background-color: transparent;
+}
+
+.sidebar {
+    background: rgba(8, 9, 13, .94);
+    border-right: 1px solid rgba(255, 255, 255, .045);
+}
+
+/* Un clic ne doit pas transformer les contrôles ni dessiner de cadre carré. */
+button, a, input, textarea, select {
+    -webkit-tap-highlight-color: transparent;
+}
+
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+input:focus:not(:focus-visible),
+textarea:focus:not(:focus-visible),
+select:focus:not(:focus-visible) {
+    outline: none;
+}
+
+button:focus-visible,
+a:focus-visible,
+textarea:focus-visible,
+input:focus-visible,
+select:focus-visible {
+    outline: 2px solid rgba(190, 202, 224, .62);
+    outline-offset: 2px;
+    border-radius: inherit;
+}
+
+.chat-composer {
+    background: rgba(20, 22, 27, .94);
+    border: 1px solid rgba(255, 255, 255, .10);
+    box-shadow: 0 8px 34px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255, 255, 255, .025);
+    transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
+}
+
+.chat-composer:focus-within {
+    /* Même géométrie au focus : seule une lueur très discrète apparaît. */
+    border-color: rgba(255, 255, 255, .13);
+    box-shadow: 0 8px 34px rgba(0, 0, 0, .26), 0 0 0 1px rgba(150, 170, 205, .035);
+}
+
+.composer-input-area textarea {
+    background: transparent;
+    outline: none !important;
+    box-shadow: none !important;
+    font-size: 16px;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.composer-tool,
+.send-button,
+.icon-button,
+.sidebar-link,
+.new-chat-button {
+    -webkit-appearance: none;
+    appearance: none;
+    box-shadow: none;
+    transition: background-color .16s ease, color .16s ease, opacity .16s ease;
+}
+
+.composer-tool:active,
+.send-button:active,
+.icon-button:active,
+.sidebar-link:active,
+.new-chat-button:active {
+    transform: none !important;
+    filter: brightness(.92);
+}
+
+.composer-tool:focus,
+.send-button:focus,
+.icon-button:focus,
+.sidebar-link:focus,
+.new-chat-button:focus {
+    outline: none;
+}
+
+.message.user .message-content {
+    background: rgba(29, 32, 38, .94);
+    border-color: rgba(255, 255, 255, .075);
+}
+
+/* Le clavier mobile conserve la taille et la forme du champ de saisie. */
+@media (max-width: 650px) {
+    .composer-section {
+        background: linear-gradient(to top, rgba(7, 8, 11, .98), rgba(7, 8, 11, .82));
+    }
+    .chat-composer {
+        border-radius: 25px;
+    }
+    .composer-input-area textarea {
+        font-size: 16px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+    }
+}
+
+
+/* STEM 0.10.12 — en-tête textuel sans symbole adjacent */
+.sidebar-header .brand::before,
+.sidebar-header .brand::after,
+.mobile-brand::before,
+.mobile-brand::after {
+    content: none !important;
+    display: none !important;
+}
+.sidebar-header .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+}
+
+
+/* STEM 0.10.13 — clavier mobile : conserver la conversation visible */
+@media (max-width: 800px) {
+  html, body { height: var(--stem-viewport-height, 100dvh); min-height: 0; }
+  .app-container { height: var(--stem-viewport-height, 100dvh); min-height: 0; }
+  .chat-area { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior-y: contain; scroll-padding-bottom: 16px; }
+  .messages-container { flex: 0 0 auto; padding-bottom: 18px; }
+  .composer-section { flex: 0 0 auto; position: relative; padding-bottom: max(11px, env(safe-area-inset-bottom)); }
+  .chat-composer { max-height: min(34vh, 230px); }
+  .composer-input-area textarea { max-height: 150px; }
+}
