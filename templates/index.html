@@ -9,12 +9,12 @@
 
     <meta
         name="description"
-        content="STEM AI, votre assistant intelligent développé par MKZ ENTREPRISE."
+        content="STEM AI — Smart Technology, Evolving Mind. L’intelligence qui évolue avec vous. Développé par MKZ ENTREPRISE."
     >
 
     <meta name="author" content="MKZ ENTREPRISE">
 
-    <title>STEM AI</title>
+    <title>STEM AI — Smart Technology, Evolving Mind</title>
 
     <link
         rel="stylesheet"
@@ -291,28 +291,12 @@
 
                     <div class="composer-tools">
 
-                        <label class="language-control" title="Langue de conversation">
-                            <span>Langue</span>
-                            <select id="conversationLanguage" aria-label="Langue de conversation">
-                                <option value="fr-FR">Français</option>
-                                <option value="en-US">English</option>
-                                <option value="es-ES">Español</option>
-                                <option value="sw-KE">Kiswahili</option>
-                                <option value="ln-CD">Lingála</option>
-                                <option value="pt-PT">Português</option>
-                                <option value="de-DE">Deutsch</option>
-                                <option value="it-IT">Italiano</option>
-                                <option value="ar-SA">العربية</option>
-                                <option value="zh-CN">中文</option>
-                            </select>
-                        </label>
-
                         <button type="button" class="composer-tool speak-toggle" id="speakToggle" aria-pressed="false" title="Lire les réponses à voix haute" aria-label="Activer la lecture vocale">
                             <span aria-hidden="true">🔊</span>
                         </button>
 
-                        <button type="button" class="live-mode-button" id="liveModeBtn">
-                            <span aria-hidden="true">◉</span> Mode Live
+                        <button type="button" class="composer-tool audio-mode-button" id="audioModeBtn" title="Démarrer le mode vocal" aria-label="Démarrer une conversation vocale">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v3m-4 0h8"/></svg>
                         </button>
 
                         <!-- PIÈCES JOINTES -->
@@ -396,6 +380,42 @@
     </main>
 
 </div>
+
+<section class="settings-overlay" id="settingsOverlay" hidden aria-hidden="true">
+    <div class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+        <div class="settings-header">
+            <div><h2 id="settingsTitle">Paramètres</h2><p>Personnalisez votre expérience STEM AI.</p></div>
+            <button type="button" id="closeSettingsBtn" class="settings-close" aria-label="Fermer">×</button>
+        </div>
+        <div class="settings-live-card">
+            <div><strong>Mode vocal en direct</strong><p>Discutez oralement avec STEM AI : écoute et réponse vocale.</p></div>
+            <button type="button" id="liveModeSettingsBtn" class="settings-live-button">Démarrer</button>
+        </div>
+        <label class="settings-field" for="conversationLanguage">Langue de conversation
+            <select id="conversationLanguage">
+                <option value="fr-FR">Français</option><option value="en-US">English</option>
+                <option value="es-ES">Español</option><option value="sw-KE">Kiswahili</option>
+                <option value="ln-CD">Lingála</option><option value="pt-PT">Português</option>
+                <option value="de-DE">Deutsch</option><option value="it-IT">Italiano</option>
+                <option value="ar-SA">العربية</option><option value="zh-CN">中文</option>
+            </select>
+        </label>
+        <label class="settings-field" for="personalitySelect">Personnalité de STEM AI
+            <select id="personalitySelect">
+                <option value="balanced">Équilibrée</option>
+                <option value="friendly">Amicale et naturelle</option>
+                <option value="professional">Professionnelle et directe</option>
+                <option value="teacher">Pédagogue et patiente</option>
+                <option value="creative">Créative et expressive</option>
+            </select>
+        </label>
+        <label class="settings-field" for="speechRate">Vitesse de parole <strong id="speechRateValue">1,0×</strong>
+            <input type="range" id="speechRate" min="0.75" max="1.5" step="0.05" value="1">
+            <span class="settings-hint">Plus lent ←  → Plus rapide</span>
+        </label>
+        <div class="settings-actions"><button type="button" id="saveSettingsBtn">Enregistrer</button></div>
+    </div>
+</section>
 
 <div id="academyRoot" aria-live="polite"></div>
 
