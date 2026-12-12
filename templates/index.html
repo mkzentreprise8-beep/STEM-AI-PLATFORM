@@ -409,6 +409,56 @@
             <input type="range" id="speechRate" min="0.75" max="1.5" step="0.05" value="1">
             <span class="settings-hint">Plus lent ←  → Plus rapide</span>
         </label>
+        <section class="settings-subscription" aria-labelledby="subscriptionSettingsTitle">
+            <div class="settings-section-heading">
+                <h3 id="subscriptionSettingsTitle">Abonnement</h3>
+                <p>Gérez votre formule STEM et consultez votre consommation.</p>
+            </div>
+            <div class="subscription-current" id="subscriptionCurrent" aria-live="polite">
+                <span class="subscription-muted">Chargement de votre abonnement…</span>
+            </div>
+            <div class="subscription-actions">
+                <button type="button" id="buySubscriptionBtn">Acheter un abonnement</button>
+                <button type="button" id="upgradeSubscriptionBtn">Passer à un abonnement supérieur</button>
+                <button type="button" id="currentSubscriptionBtn">Mon abonnement actuel</button>
+            </div>
+            <div class="subscription-purchase" id="subscriptionPurchase" hidden>
+                <h4 id="subscriptionPurchaseTitle">Choisir une formule</h4>
+                <label class="settings-field" for="subscriptionPlan">Formule
+                    <select id="subscriptionPlan">
+                        <option value="PLUS">PLUS — 500 requêtes/jour</option>
+                        <option value="PREMIUM">PREMIUM — 2 000 requêtes/jour</option>
+                        <option value="PRO">PRO — illimité</option>
+                    </select>
+                </label>
+                <label class="settings-field" for="subscriptionDuration">Durée
+                    <select id="subscriptionDuration">
+                        <option value="7">7 jours — 1,99 USD</option>
+                        <option value="14">14 jours — 7,99 USD</option>
+                    </select>
+                </label>
+                <label class="settings-field" for="subscriptionCurrency">Devise
+                    <select id="subscriptionCurrency">
+                        <option value="USD">USD</option><option value="CDF">CDF</option><option value="EUR">EUR</option>
+                    </select>
+                </label>
+                <label class="settings-field" for="subscriptionAmount">Montant payé
+                    <input id="subscriptionAmount" type="number" min="0.01" step="0.01" placeholder="Montant exact" inputmode="decimal">
+                </label>
+                <label class="settings-field" for="subscriptionMethod">Moyen de paiement
+                    <input id="subscriptionMethod" type="text" maxlength="100" placeholder="Ex. Mobile Money, virement…">
+                </label>
+                <label class="settings-field" for="subscriptionReference">Référence de transaction
+                    <input id="subscriptionReference" type="text" maxlength="150" placeholder="Référence fournie après paiement">
+                </label>
+                <p class="subscription-notice">La demande sera enregistrée en attente de vérification. Votre formule ne sera activée qu’après confirmation du paiement par l’administrateur.</p>
+                <div class="subscription-form-actions">
+                    <button type="button" id="cancelSubscriptionBtn" class="subscription-secondary">Annuler</button>
+                    <button type="button" id="submitSubscriptionBtn">Envoyer la demande</button>
+                </div>
+            </div>
+            <p class="subscription-feedback" id="subscriptionFeedback" role="status" aria-live="polite"></p>
+        </section>
         <div class="settings-actions"><button type="button" id="saveSettingsBtn">Enregistrer</button></div>
     </div>
 </section>
@@ -426,7 +476,7 @@
 <!-- JAVASCRIPT PRINCIPAL -->
 
 <script
-    src="{{ url_for('static', path='js/app.js') }}?v=0.10.12"
+    src="{{ url_for('static', path='js/app.js') }}?v=0.10.15"
     defer
 ></script>
 

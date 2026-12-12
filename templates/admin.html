@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#171717"><title>Administration — STEM</title>
+<link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}?v=0.10.16">
+<link rel="stylesheet" href="{{ url_for('static', path='css/admin.css') }}?v=0.10.16">
+</head>
+<body class="stem-admin-page">
+<header class="admin-topbar"><a href="/platform" class="admin-brand">✦ STEM</a><span>Administration sécurisée</span><a href="/platform">Retour à STEM</a></header>
+<main class="admin-shell">
+<section class="admin-heading"><div><p class="admin-eyebrow">ESPACE PRIVÉ</p><h1>Gestion des utilisateurs</h1><p>Comptes, accès, identifiants et abonnements.</p></div><button id="adminRefresh" class="admin-primary">Actualiser</button></section>
+<section class="admin-stats" id="adminStats"><article><span>Comptes</span><strong id="statTotal">—</strong></article><article><span>Actifs</span><strong id="statActive">—</strong></article><article><span>Suspendus</span><strong id="statSuspended">—</strong></article></section>
+<section class="admin-panel"><div class="admin-toolbar"><div><h2>Comptes utilisateurs</h2><p>Recherche par e-mail, nom ou identifiant.</p></div><input id="adminSearch" type="search" placeholder="Rechercher un compte…" autocomplete="off"></div>
+<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>ID / Identifiant</th><th>Utilisateur</th><th>Abonnement</th><th>Statut</th><th>Inscription</th><th>Actions</th></tr></thead><tbody id="adminUsers"><tr><td colspan="6">Chargement…</td></tr></tbody></table></div>
+<p class="admin-note">Les mots de passe existants ne sont jamais consultables. L’administrateur peut uniquement en définir un nouveau, ce qui déconnecte les sessions de l’utilisateur.</p>
+</section><p id="adminMessage" class="admin-message" role="status"></p>
+</main>
+<script src="{{ url_for('static', path='js/admin.js') }}?v=0.10.16" defer></script>
+</body></html>
