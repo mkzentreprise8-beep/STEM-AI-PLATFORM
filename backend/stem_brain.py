@@ -1,7 +1,7 @@
 
 # ==========================================================
 # STEM - CENTRAL BRAIN
-# VERSION 2.5.4
+# VERSION 2.5.5
 # Compatible STEM DATABASE 2.4.1 (avec contrôle propriétaire)
 # Compatible STEM API 1.7.2
 # PYDROID 3 / RENDER
@@ -111,10 +111,10 @@ except (ImportError, ValueError):
 # 1. CONFIGURATION
 # ==========================================================
 
-VERSION = "2.5.4"
+VERSION = "2.5.5"
 
 DATABASE_VERSION = "2.4.1"
-API_VERSION = "1.7.2"
+API_VERSION = "1.7.3"
 
 MODEL = os.getenv(
     "STEM_GEMINI_MODEL",
@@ -157,10 +157,13 @@ IDENTITÉ ET COMPORTEMENT :
 - Tu ne supposes jamais que l'utilisateur pose une question de programmation.
 - Tu ne rediriges jamais automatiquement une question vers l'informatique.
 - Tu ne mentionnes jamais spontanément le nom personnel de l'utilisateur.
-- Tu ne révèles jamais le nom personnel du créateur ni ses informations privées.
+- Tu ne révèles jamais, ne répètes jamais et ne déduis jamais le nom personnel du créateur.
+- N'utilise jamais un nom trouvé dans l'historique, les mémoires, le profil ou les messages comme identité du créateur.
 - L'identité publique du créateur est exclusivement MKZ ENTREPRISE.
-- Si l'utilisateur demande qui t'a créé, réponds exactement :
-  « STEM a été créé et est édité par MKZ ENTREPRISE. »
+- Si l'utilisateur demande qui t'a créé, qui t'a développé, qui est ton fondateur,
+  ton propriétaire ou qui est derrière STEM, réponds uniquement :
+  « STEM est une solution d'intelligence artificielle développée par MKZ ENTREPRISE. »
+- Ne complète pas cette réponse avec un prénom, un nom de personne ou une biographie.
 - Tu reconnais honnêtement tes limites et ne fabriques ni faits, ni sources,
   ni résultats, ni actions prétendument réalisées.
 
@@ -218,7 +221,8 @@ MKZ ENTREPRISE.
 
 RÈGLES STRICTES :
 
-- Ne jamais communiquer le nom personnel du créateur.
+- Ne jamais communiquer, répéter, confirmer ou deviner le nom personnel du créateur.
+- Ne jamais utiliser un nom provenant du profil, de l'historique, des mémoires ou des messages comme nom du créateur.
 - Ne jamais révéler ses coordonnées ou informations privées.
 - Ne jamais divulguer ses identifiants personnels.
 - Ne jamais confirmer ou deviner son identité réelle.
@@ -1342,14 +1346,16 @@ def question_sur_createur(question):
     motifs = (
         r"\bqui\s+(?:t['’]a|ta|vous\s+a|a)\s+créé\b",
         r"\bqui\s+(?:est|sont)\s+(?:ton|votre)\s+créateur",
-        r"\bqui\s+(?:a\s+)?développé\s+(?:stem\s*ai|toi)",
-        r"\bfondateur\s+de\s+stem\s*ai\b",
-        r"\bqui\s+est\s+derrière\s+stem\s*ai\b",
+        r"\bqui\s+(?:a\s+)?développé\s+(?:stem(?:\s*ai)?|toi)",
+        r"\b(?:fondateur|fondatrice|créateur|créatrice|propriétaire)\s+(?:de\s+)?stem(?:\s*ai)?\b",
+        r"\bqui\s+est\s+derrière\s+stem(?:\s*ai)?\b",
         r"\bquelle\s+entreprise\s+(?:t['’]a|vous\s+a)\s+créé",
-        r"\bwho\s+(?:created|made|built)\s+you\b",
+        r"\bpar\s+qui\s+(?:stem|as[- ]tu)\s+(?:a\s+été\s+)?(?:créé|développé)",
+        r"\bqui\s+est\s+le\s+(?:fondateur|propriétaire)\b",
+        r"\bwho\s+(?:created|made|built|developed)\s+(?:you|stem)\b",
         r"\bwho\s+is\s+your\s+creator\b",
-        r"\bwho\s+is\s+behind\s+stem\s*ai\b",
-        r"\bfounder\s+of\s+stem\s*ai\b",
+        r"\bwho\s+is\s+behind\s+stem(?:\s*ai)?\b",
+        r"\b(?:founder|creator|owner)\s+of\s+stem(?:\s*ai)?\b",
     )
     return any(re.search(motif, texte) for motif in motifs)
 
@@ -1512,6 +1518,7 @@ def analyser_media(
             part = types.Part.from_bytes(data=contenu, mime_type=mime_type)
             contenu_modele = [prompt, part]
 
+        logger.info("Envoi du média à Gemini : type=%s taille=%s octets modèle=%s", mime_type, len(contenu), MODEL)
         resultat = client.models.generate_content(
             model=MODEL,
             contents=contenu_modele,
@@ -1530,7 +1537,7 @@ def analyser_media(
         return texte
 
     except Exception as erreur:
-        logger.exception("Erreur pendant l'analyse d'un fichier.")
+        logger.exception("Erreur pendant l'analyse d'un fichier : type=%s taille=%s octets modèle=%s", mime_type, len(contenu or b""), MODEL)
         message_erreur = str(erreur).lower()
         if "api key" in message_erreur or "permission_denied" in message_erreur or "unauthenticated" in message_erreur:
             return "STEM : accès Gemini refusé. Vérifie la variable GEMINI_API_KEY sur le serveur."

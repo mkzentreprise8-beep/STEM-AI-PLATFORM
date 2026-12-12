@@ -1,12 +1,13 @@
 
 # ==========================================================
 # STEM - CENTRAL API
-# VERSION 1.7.2
-# CONNECTEE A STEM BRAIN 2.5.4
+# VERSION 1.7.3
+# CONNECTEE A STEM BRAIN 2.5.5
 # COMPATIBLE STEM DATABASE 2.4.1+
 # FASTAPI / PYDROID 3 / RENDER
 # ==========================================================
 
+import asyncio
 import os
 import sys
 import logging
@@ -52,7 +53,7 @@ except ImportError:
 # CONFIGURATION
 # ==========================================================
 
-API_VERSION = "1.7.2"
+API_VERSION = "1.7.3"
 
 BRAIN_VERSION = getattr(
     brain,
@@ -1208,7 +1209,11 @@ async def app_analyze(
     if len(contenu) > 15 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Le fichier dépasse la limite de 15 Mo.")
     try:
-        answer = brain.analyser_media(
+        logger.info("Analyse multimédia reçue : type=%s taille=%s octets", mime_type, len(contenu))
+        # Gemini utilise un appel synchrone : l'exécuter dans un thread évite
+        # de bloquer la boucle événementielle FastAPI pendant l'analyse audio.
+        answer = await asyncio.to_thread(
+            brain.analyser_media,
             contenu,
             mime_type,
             file.filename or "fichier",
@@ -1216,11 +1221,12 @@ async def app_analyze(
             user["whatsapp_id"],
             user.get("display_name") or "Utilisateur"
         )
+        logger.info("Analyse multimédia terminée : type=%s", mime_type)
         return {"service": "STEM", "response": str(answer), "user": _public_user(user)}
     except HTTPException:
         raise
     except Exception:
-        logger.exception("Erreur /app/analyze.")
+        logger.exception("Erreur /app/analyze (type=%s).", mime_type)
         raise HTTPException(status_code=500, detail="Erreur interne pendant l'analyse du fichier.")
     finally:
         await file.close()
