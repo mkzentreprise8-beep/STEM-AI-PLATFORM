@@ -93,7 +93,7 @@ Technologies :
 - FastAPI
 - Jinja2
 
-Version de référence de `app.py` : `0.10.1`
+Version de référence de `app.py` : `0.10.7`
 
 ---
 
@@ -407,3 +407,44 @@ Formats pris en charge : JPEG, PNG, WEBP, GIF, PDF, TXT, CSV et audio WEBM/OGG/M
 - Enregistrement de messages vocaux transmis à la route d'analyse audio existante `/web/analyze`.
 
 Limites : les voix, accents et langues réellement disponibles dépendent du navigateur et du système. Le Mode Live de cette version est une conversation vocale en alternance (reconnaissance puis réponse TTS), pas un flux audio bidirectionnel temps réel de type WebRTC. La transcription des notes vocales dépend du fournisseur d'analyse audio déjà configuré côté serveur.
+
+
+## Version 0.10.3 — voix et paramètres
+- Paramètres locaux : langue de conversation, personnalité et vitesse de synthèse vocale.
+- Sélecteur de langue déplacé dans les paramètres.
+- Mode Live : délais de reprise de l'écoute réduits. La reconnaissance et la synthèse restent dépendantes du navigateur et ne constituent pas un streaming audio bidirectionnel natif.
+- Détection MIME de secours à partir de l'extension lorsque le navigateur Android ne renseigne pas correctement le type du fichier.
+- Diagnostics multimédias plus explicites côté analyse Gemini.
+
+
+## Version 0.10.3 — Identité et expérience vocale
+
+- Identité de marque STEM : Smart Technology, Evolving Mind.
+- Signature : « L’intelligence qui évolue avec vous. »
+- Identité publique du créateur : MKZ ENTREPRISE uniquement ; aucune identité personnelle ne doit être exposée.
+- Mode Live déplacé dans les paramètres.
+- Nouveau raccourci vocal dans la barre de saisie pour lancer une conversation audio.
+- Langue, personnalité et vitesse vocale restent configurables dans les paramètres.
+
+
+## Version 0.10.6 — compréhension des fichiers et affichage des pièces jointes
+
+- Correction du traitement des types MIME lorsque le navigateur Android ne fournit pas le type du fichier.
+- Analyse des images, PDF (y compris transmission native des PDF scannés), TXT, Markdown, JSON et CSV.
+- Extraction du texte des documents DOCX, XLSX et PPTX avant analyse par le modèle.
+- Aperçu miniature des images sélectionnées et cartes de pièces jointes plus propres dans les messages.
+- Métadonnées des pièces jointes conservées dans l'historique local ; le contenu binaire des fichiers n'est pas archivé.
+- Limite de téléversement conservée à 15 Mo.
+
+Dépendances ajoutées : `pypdf`, `python-docx`, `openpyxl` et `python-pptx`. Le déploiement doit réinstaller `requirements.txt`.
+
+
+## Version 0.10.7 — voix, sessions et historique
+
+- La barre de composition conserve un seul bouton micro pour enregistrer un message vocal ; le bouton Live utilise une icône de forme d'onde plus discrète et le haut-parleur de lecture a été retiré de cette barre.
+- La transcription de secours par reconnaissance vocale est envoyée automatiquement à la fin de la dictée.
+- La discussion active est sauvegardée avant l'ouverture d'une nouvelle conversation. À chaque chargement de la plateforme, l'écran reste vierge et les discussions précédentes restent dans l'historique local du compte.
+- La session web conserve le jeton d'accès dans le cookie de session signé, HttpOnly et sécurisé en HTTPS, plutôt que dans un dictionnaire en mémoire qui disparaît au redémarrage du serveur.
+- Le jeton API peut durer jusqu'à 30 jours. La variable `JWT_LIFETIME_SECONDS` accepte au maximum `2592000` secondes (30 jours).
+
+Après déploiement, chaque utilisateur devra se connecter une fois pour établir le nouveau cookie persistant. Une déconnexion volontaire, la révocation du jeton ou son expiration demandera une nouvelle connexion.

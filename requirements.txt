@@ -1,6 +1,6 @@
 
 # ==========================================================
-# STEM AI PLATFORM - DEPENDANCES
+# STEM PLATFORM - DEPENDANCES
 # VERSION 0.9.0
 #
 # Compatible avec :
@@ -45,3 +45,9 @@ google-genai
 # ----------------------------------------------------------
 
 psycopg[binary]
+
+# Extraction de contenu des documents joints
+pypdf
+python-docx
+openpyxl
+python-pptx

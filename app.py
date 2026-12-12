@@ -1,10 +1,10 @@
 
 # ==========================================================
-# STEM AI PLATFORM
-# VERSION 0.10.0
-# CENTRAL BRAIN 2.5.0
+# STEM PLATFORM
+# VERSION 0.10.7
+# CENTRAL BRAIN 2.5.2
 # DATABASE 2.4.0
-# API 1.6.0
+# API 1.7.1
 #
 # AUTHENTIFICATION WEB
 # LOGIN / REGISTER / LOGOUT
@@ -52,12 +52,12 @@ from pydantic import BaseModel, Field
 # 1. CONFIGURATION
 # ==========================================================
 
-PLATFORM_NAME = "STEM AI PLATFORM"
+PLATFORM_NAME = "STEM PLATFORM"
 
-PLATFORM_VERSION = "0.10.1"
-BRAIN_VERSION = "2.5.1"
+PLATFORM_VERSION = "0.10.7"
+BRAIN_VERSION = "2.5.2"
 DATABASE_VERSION = "2.4.0"
-API_VERSION = "1.7.0"
+API_VERSION = "1.7.1"
 
 CREATOR_NAME = "MKZ ENTREPRISE"
 
@@ -185,7 +185,7 @@ TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
 (STATIC_DIR / "js").mkdir(parents=True, exist_ok=True)
 (STATIC_DIR / "image").mkdir(parents=True, exist_ok=True)
 
-logger.info("Projet STEM AI : %s", BASE_DIR)
+logger.info("Projet STEM : %s", BASE_DIR)
 
 
 # ==========================================================
@@ -209,7 +209,7 @@ class ChatRequest(BaseModel):
 
 app = FastAPI(
     title=PLATFORM_NAME,
-    description="Plateforme STEM AI éditée par MKZ ENTREPRISE.",
+    description="Plateforme STEM éditée par MKZ ENTREPRISE.",
     version=PLATFORM_VERSION
 )
 
@@ -323,7 +323,7 @@ async def requete_stem_api(
 
         raise HTTPException(
             status_code=504,
-            detail="STEM AI met trop de temps à répondre."
+            detail="STEM met trop de temps à répondre."
         )
 
     except httpx.RequestError:
@@ -332,7 +332,7 @@ async def requete_stem_api(
 
         raise HTTPException(
             status_code=502,
-            detail="Connexion à STEM AI impossible."
+            detail="Connexion à STEM impossible."
         )
 
 
@@ -354,14 +354,14 @@ async def appeler_stem_api(
 
         raise HTTPException(
             status_code=502,
-            detail="Une erreur est survenue sur STEM AI."
+            detail="Une erreur est survenue sur STEM."
         )
 
     if not isinstance(data, dict):
 
         raise HTTPException(
             status_code=502,
-            detail="Réponse STEM AI invalide."
+            detail="Réponse STEM invalide."
         )
 
     return data
@@ -415,62 +415,30 @@ def extraire_message_erreur(data):
 # ==========================================================
 
 def enregistrer_session_web(request, token, user):
+    """Conserve le JWT dans le cookie de session signé et HttpOnly.
 
-    session_id = secrets.token_urlsafe(40)
-
-    maintenant = time.time()
-
-    with WEB_SESSIONS_LOCK:
-
-        nettoyer_sessions_expirees()
-
-        WEB_SESSIONS[session_id] = {
-            "token": token,
-            "user": user,
-            "created_at": maintenant,
-            "expires_at": maintenant + WEB_SESSION_TTL
-        }
-
+    Contrairement au dictionnaire en mémoire, le cookie survit aux
+    redémarrages et changements de worker de Render. Le JWT reste vérifié
+    par l'API centrale à chaque requête protégée.
+    """
     request.session.clear()
-    request.session["session_id"] = session_id
+    request.session["access_token"] = token
+    request.session["user"] = user if isinstance(user, dict) else {}
+    request.session["created_at"] = int(time.time())
 
 
 def obtenir_session_web(request):
-
-    session_id = request.session.get("session_id")
-
-    if not session_id:
+    token = request.session.get("access_token")
+    if not token:
         return None
-
-    maintenant = time.time()
-
-    with WEB_SESSIONS_LOCK:
-
-        session = WEB_SESSIONS.get(session_id)
-
-        if not session:
-            return None
-
-        if session.get("expires_at", 0) <= maintenant:
-
-            WEB_SESSIONS.pop(session_id, None)
-
-            request.session.clear()
-
-            return None
-
-        return dict(session)
+    return {
+        "token": token,
+        "user": request.session.get("user", {}),
+        "created_at": request.session.get("created_at", int(time.time()))
+    }
 
 
 def supprimer_session_web(request):
-
-    session_id = request.session.get("session_id")
-
-    if session_id:
-
-        with WEB_SESSIONS_LOCK:
-            WEB_SESSIONS.pop(session_id, None)
-
     request.session.clear()
 
 
@@ -530,13 +498,7 @@ async def obtenir_utilisateur_connecte(request):
             detail="Informations utilisateur invalides."
         )
 
-    session_id = request.session.get("session_id")
-
-    with WEB_SESSIONS_LOCK:
-
-        if session_id in WEB_SESSIONS:
-            WEB_SESSIONS[session_id]["user"] = user
-
+    request.session["user"] = user
     return user
 
 
@@ -563,7 +525,7 @@ def afficher_page(
 
     contexte.update({
         "request": request,
-        "platform_name": "STEM AI",
+        "platform_name": "STEM",
         "platform_version": PLATFORM_VERSION,
         "creator": CREATOR_NAME
     })
@@ -971,12 +933,12 @@ async def web_chat(
 
         raise HTTPException(
             status_code=502,
-            detail="Réponse STEM AI non reconnue."
+            detail="Réponse STEM non reconnue."
         )
 
     return {
         "status": "success",
-        "service": "STEM AI",
+        "service": "STEM",
         "answer": answer,
         "response": answer,
         "conversation_id": data.conversation_id
@@ -995,19 +957,40 @@ async def web_analyze(
         raise HTTPException(status_code=401, detail="Connexion nécessaire.")
 
     mime_type = (file.content_type or "application/octet-stream").lower().split(";")[0].strip()
+    extension = (file.filename or "").lower().rsplit(".", 1)[-1]
+    extension_mime = {
+        "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp",
+        "heic": "image/heic", "heif": "image/heif", "pdf": "application/pdf",
+        "txt": "text/plain", "md": "text/markdown", "json": "application/json", "csv": "text/csv",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "webm": "audio/webm", "ogg": "audio/ogg", "opus": "audio/ogg", "m4a": "audio/mp4",
+        "mp3": "audio/mpeg", "wav": "audio/wav", "aac": "audio/aac", "flac": "audio/flac",
+        "mp4": "video/mp4", "mov": "video/quicktime"
+    }
+    if mime_type in ("", "application/octet-stream"):
+        mime_type = extension_mime.get(extension, mime_type)
+    if mime_type == "image/jpg":
+        mime_type = "image/jpeg"
     allowed_types = {
         # Images : analyse visuelle, objets, scènes, texte et graphiques
         "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif",
         # Documents et données textuelles
-        "application/pdf", "text/plain", "text/csv",
+        "application/pdf", "text/plain", "text/markdown", "application/json", "text/csv",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         # Audio : transcription et compréhension du contenu parlé
         "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/mp3",
         "audio/wav", "audio/x-wav", "audio/aac", "audio/flac",
         # Vidéo : compréhension des scènes et événements visibles
         "video/mp4", "video/mpeg", "video/mov", "video/quicktime", "video/webm"
     }
+    if mime_type not in allowed_types and extension in extension_mime:
+        mime_type = extension_mime[extension]
     if mime_type not in allowed_types:
-        raise HTTPException(status_code=415, detail="Format non pris en charge. Formats acceptés : images, PDF, TXT, CSV, audio et vidéos MP4/WEBM/MOV.")
+        raise HTTPException(status_code=415, detail="Format non pris en charge. Formats acceptés : images, PDF, DOCX, XLSX, PPTX, TXT, CSV, JSON, audio et vidéos MP4/WEBM/MOV.")
 
     contenu = await file.read(15 * 1024 * 1024 + 1)
     if not contenu:
@@ -1036,11 +1019,11 @@ async def web_analyze(
         answer = extraire_valeur(result, "response", "answer", "reply")
         if not answer:
             raise HTTPException(status_code=502, detail="Réponse d'analyse non reconnue.")
-        return {"status": "success", "service": "STEM AI", "answer": answer, "response": answer}
+        return {"status": "success", "service": "STEM", "answer": answer, "response": answer}
     except httpx.TimeoutException:
         raise HTTPException(status_code=504, detail="L'analyse a dépassé le délai autorisé.")
     except httpx.RequestError:
-        raise HTTPException(status_code=502, detail="Connexion au cerveau STEM AI impossible.")
+        raise HTTPException(status_code=502, detail="Connexion au cerveau STEM impossible.")
     finally:
         await file.close()
 
