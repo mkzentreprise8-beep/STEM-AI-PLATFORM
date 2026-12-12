@@ -2,7 +2,7 @@
 /* ==========================================================
    STEM AI PLATFORM
    APPLICATION JAVASCRIPT
-   VERSION 2.1.1
+   VERSION 2.5.0
    MINIMAL CHAT INTERFACE
    ========================================================== */
 
@@ -15,7 +15,7 @@
 
 const STEM_CONFIG = {
     appName: "STEM AI",
-    version: "2.4.0",
+    version: "2.5.3",
     chatEndpoint: "/web/chat",
     infoEndpoint: "/platform/info",
     maxMessageLength: 12000,
@@ -63,8 +63,15 @@ const elements = {
     sendBtn: document.getElementById("sendButton"),
     voiceBtn: document.getElementById("voiceBtn"),
     languageSelect: document.getElementById("conversationLanguage"),
+    settingsOverlay: document.getElementById("settingsOverlay"),
+    closeSettingsBtn: document.getElementById("closeSettingsBtn"),
+    saveSettingsBtn: document.getElementById("saveSettingsBtn"),
+    personalitySelect: document.getElementById("personalitySelect"),
+    speechRate: document.getElementById("speechRate"),
+    speechRateValue: document.getElementById("speechRateValue"),
     speakToggle: document.getElementById("speakToggle"),
-    liveModeBtn: document.getElementById("liveModeBtn"),
+    audioModeBtn: document.getElementById("audioModeBtn"),
+    liveModeSettingsBtn: document.getElementById("liveModeSettingsBtn"),
     liveStatus: document.getElementById("liveStatus"),
     liveStatusText: document.getElementById("liveStatusText"),
     endLiveBtn: document.getElementById("endLiveBtn"),
@@ -204,6 +211,7 @@ function initializeApp() {
     initializeChat();
     initializeVoiceRecognition();
     initializeSpeechOutput();
+    initializeSettings();
     initializeLiveMode();
     initializeKeyboard();
     initializeConversationHistory();
@@ -280,16 +288,10 @@ function initializeNavigation() {
 
     elements.academyBtn?.addEventListener("click", openAcademy);
 
-    elements.settingsBtn?.addEventListener(
-        "click",
-        () => {
-            closeSidebar();
-
-            showNotification(
-                "Les paramètres du compte ne sont pas encore disponibles."
-            );
-        }
-    );
+    elements.settingsBtn?.addEventListener("click", () => {
+        closeSidebar();
+        openSettings();
+    });
 }
 
 
@@ -738,7 +740,7 @@ async function sendMessage(overrideMessage = null) {
         if (selectedFile) {
             const formData = new FormData();
             formData.append("file", selectedFile, selectedFile.name || "fichier");
-            formData.append("message", message || "Analyse ce fichier et explique son contenu.");
+            formData.append("message", messageWithPreferences(message || "Analyse ce fichier et explique son contenu."));
             formData.append("language", elements.languageSelect?.value || "fr-FR");
             endpoint = "/web/analyze";
             requestOptions = {
@@ -756,7 +758,7 @@ async function sendMessage(overrideMessage = null) {
                 },
                 credentials: "same-origin",
                 signal: controller.signal,
-                body: JSON.stringify({ message, conversation_id: state.conversationId, language: elements.languageSelect?.value || "fr-FR" })
+                body: JSON.stringify({ message: messageWithPreferences(message), conversation_id: state.conversationId, language: elements.languageSelect?.value || "fr-FR" })
             };
         }
 
@@ -1021,6 +1023,60 @@ function escapeCertificate(value){return String(value||"").replace(/[&<>"']/g,c=
    15. VOIX, LANGUES ET MODE LIVE
    ========================================================== */
 
+function initializeSettings() {
+    const savedLanguage = storageGet("conversation_language") || "fr-FR";
+    const savedPersonality = storageGet("personality") || "balanced";
+    const savedRate = Number(storageGet("speech_rate") || 1);
+    if (elements.languageSelect) elements.languageSelect.value = savedLanguage;
+    if (elements.personalitySelect) elements.personalitySelect.value = savedPersonality;
+    if (elements.speechRate) elements.speechRate.value = String(Math.min(1.5, Math.max(0.75, savedRate)));
+    updateSpeechRateLabel();
+    elements.closeSettingsBtn?.addEventListener("click", closeSettings);
+    elements.settingsOverlay?.addEventListener("click", event => { if (event.target === elements.settingsOverlay) closeSettings(); });
+    elements.saveSettingsBtn?.addEventListener("click", () => {
+        storageSet("conversation_language", elements.languageSelect?.value || "fr-FR");
+        storageSet("personality", elements.personalitySelect?.value || "balanced");
+        storageSet("speech_rate", String(Number(elements.speechRate?.value || 1)));
+        if (state.recognition) state.recognition.lang = elements.languageSelect?.value || "fr-FR";
+        if (state.liveRecognition) state.liveRecognition.lang = elements.languageSelect?.value || "fr-FR";
+        updateSpeechRateLabel();
+        closeSettings();
+        showNotification("Paramètres enregistrés.");
+    });
+    elements.speechRate?.addEventListener("input", updateSpeechRateLabel);
+}
+
+function openSettings() {
+    if (!elements.settingsOverlay) return;
+    elements.settingsOverlay.hidden = false;
+    elements.settingsOverlay.setAttribute("aria-hidden", "false");
+}
+
+function closeSettings() {
+    if (!elements.settingsOverlay) return;
+    elements.settingsOverlay.hidden = true;
+    elements.settingsOverlay.setAttribute("aria-hidden", "true");
+}
+
+function updateSpeechRateLabel() {
+    if (elements.speechRateValue) elements.speechRateValue.textContent = `${Number(elements.speechRate?.value || 1).toFixed(2).replace(".", ",")}×`;
+}
+
+function personalityInstruction() {
+    const choices = {
+        balanced: "Adopte une personnalité équilibrée : naturelle, claire, respectueuse et précise.",
+        friendly: "Adopte une personnalité amicale et naturelle, chaleureuse sans familiarité excessive.",
+        professional: "Adopte une personnalité professionnelle, concise, structurée et directe.",
+        teacher: "Adopte une personnalité pédagogique et patiente : explique progressivement et donne des exemples utiles.",
+        creative: "Adopte une personnalité créative et expressive, tout en restant exacte et utile."
+    };
+    return choices[storageGet("personality") || "balanced"] || choices.balanced;
+}
+
+function messageWithPreferences(message) {
+    return `[Préférences de réponse : ${personalityInstruction()} Réponds dans la langue choisie dans les paramètres, sauf demande contraire. Ces préférences ne remplacent pas les règles de sécurité.]\n\n${message}`;
+}
+
 function initializeSpeechOutput() {
     const saved = storageGet("speech_enabled");
     state.speechEnabled = saved === "true";
@@ -1032,13 +1088,7 @@ function initializeSpeechOutput() {
         if (!state.speechEnabled) window.speechSynthesis?.cancel();
         showNotification(state.speechEnabled ? "Lecture vocale activée." : "Lecture vocale désactivée.");
     });
-    const savedLanguage = storageGet("conversation_language");
-    if (savedLanguage && elements.languageSelect) elements.languageSelect.value = savedLanguage;
-    elements.languageSelect?.addEventListener("change", () => {
-        storageSet("conversation_language", elements.languageSelect.value);
-        if (state.recognition) state.recognition.lang = elements.languageSelect.value;
-        showNotification(`Langue sélectionnée : ${elements.languageSelect.selectedOptions[0]?.textContent || elements.languageSelect.value}`);
-    });
+
 }
 
 function updateSpeakButton() {
@@ -1058,19 +1108,23 @@ function speakText(value) {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(plain.slice(0, 12000));
     utterance.lang = elements.languageSelect?.value || "fr-FR";
-    utterance.rate = 1;
+    utterance.rate = Math.min(1.5, Math.max(0.75, Number(storageGet("speech_rate") || 1)));
     utterance.pitch = 1;
     const voices = window.speechSynthesis.getVoices();
     const prefix = utterance.lang.split("-")[0].toLowerCase();
     const voice = voices.find(item => item.lang?.toLowerCase() === utterance.lang.toLowerCase()) || voices.find(item => item.lang?.toLowerCase().startsWith(prefix));
     if (voice) utterance.voice = voice;
-    utterance.onend = () => { if (state.liveMode) window.setTimeout(safeStartLiveRecognition, 250); };
-    utterance.onerror = () => { if (state.liveMode) window.setTimeout(safeStartLiveRecognition, 500); };
+    utterance.onend = () => { if (state.liveMode) window.setTimeout(safeStartLiveRecognition, 120); };
+    utterance.onerror = () => { if (state.liveMode) window.setTimeout(safeStartLiveRecognition, 250); };
     window.speechSynthesis.speak(utterance);
 }
 
 function initializeLiveMode() {
-    elements.liveModeBtn?.addEventListener("click", startLiveMode);
+    elements.audioModeBtn?.addEventListener("click", startLiveMode);
+    elements.liveModeSettingsBtn?.addEventListener("click", () => {
+        closeSettings();
+        startLiveMode();
+    });
     elements.endLiveBtn?.addEventListener("click", stopLiveMode);
 }
 
@@ -1086,12 +1140,13 @@ function startLiveMode() {
     updateSpeakButton();
     elements.liveStatus.hidden = false;
     elements.liveStatusText.textContent = "Je vous écoute…";
-    elements.liveModeBtn.classList.add("active");
+    elements.audioModeBtn?.classList.add("active");
+    if (elements.liveModeSettingsBtn) elements.liveModeSettingsBtn.textContent = "En cours…";
     const recognition = new SpeechRecognition();
     state.liveRecognition = recognition;
     recognition.lang = elements.languageSelect?.value || "fr-FR";
     recognition.continuous = true;
-    recognition.interimResults = false;
+    recognition.interimResults = true;
     recognition.onresult = async event => {
         const last = event.results[event.results.length - 1];
         if (!last?.isFinal || !last[0]?.transcript?.trim() || state.loading) return;
@@ -1101,7 +1156,7 @@ function startLiveMode() {
         await sendMessage(transcript);
         if (state.liveMode) {
             elements.liveStatusText.textContent = "Je vous écoute…";
-            window.setTimeout(() => { if (state.liveMode) safeStartLiveRecognition(); }, 500);
+            window.setTimeout(() => { if (state.liveMode) safeStartLiveRecognition(); }, 180);
         }
     };
     recognition.onerror = event => {
@@ -1112,7 +1167,7 @@ function startLiveMode() {
     };
     recognition.onend = () => {
         if (state.liveMode && !state.loading && !window.speechSynthesis.speaking) {
-            window.setTimeout(() => { if (state.liveMode) safeStartLiveRecognition(); }, 350);
+            window.setTimeout(() => { if (state.liveMode) safeStartLiveRecognition(); }, 180);
         }
     };
     safeStartLiveRecognition();
@@ -1129,7 +1184,8 @@ function stopLiveMode() {
     state.liveRecognition = null;
     window.speechSynthesis?.cancel();
     if (elements.liveStatus) elements.liveStatus.hidden = true;
-    elements.liveModeBtn?.classList.remove("active");
+    elements.audioModeBtn?.classList.remove("active");
+    if (elements.liveModeSettingsBtn) elements.liveModeSettingsBtn.textContent = "Démarrer";
 }
 
 function escapeHtml(value) {
@@ -1325,7 +1381,11 @@ function stopVoiceRecognition() {
 }
 
 function selectAttachment(file) {
-    const mime = (file.type || "").toLowerCase().split(";")[0].trim();
+    let mime = (file.type || "").toLowerCase().split(";")[0].trim();
+    const extension = String(file.name || "").toLowerCase().split(".").pop();
+    const extensionMime = {jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",heic:"image/heic",heif:"image/heif",pdf:"application/pdf",txt:"text/plain",csv:"text/csv",webm:"audio/webm",ogg:"audio/ogg",opus:"audio/ogg",m4a:"audio/mp4",mp3:"audio/mpeg",wav:"audio/wav",aac:"audio/aac",flac:"audio/flac",mp4:"video/mp4",mov:"video/quicktime"};
+    if (!mime || mime === "application/octet-stream") mime = extensionMime[extension] || mime;
+    if (mime === "image/jpg") mime = "image/jpeg";
     const allowed = [
         "application/pdf", "text/plain", "text/csv",
         "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif",
