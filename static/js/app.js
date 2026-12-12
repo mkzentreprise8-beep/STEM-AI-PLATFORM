@@ -15,7 +15,7 @@
 
 const STEM_CONFIG = {
     appName: "STEM",
-    version: "2.5.7",
+    version: "2.5.8",
     chatEndpoint: "/web/chat",
     infoEndpoint: "/platform/info",
     maxMessageLength: 12000,
@@ -96,14 +96,11 @@ const state = {
 
     recognition: null,
     voiceActive: false,
-    mediaRecorder: null,
-    voiceStream: null,
-    audioChunks: [],
     voiceTranscript: "",
     voiceInterim: "",
+    voiceBaseText: "",
     voiceRecognitionFailed: false,
     selectedFile: null,
-    discardRecording: false,
     speechEnabled: false,
     liveMode: false,
     liveRecognition: null,
@@ -756,6 +753,10 @@ async function sendMessage(overrideMessage = null) {
 
     if (state.loading) return;
 
+    // La flèche d'envoi arrête la dictée, puis transmet le texte déjà affiché.
+    // Aucun enregistrement audio n'est joint au message.
+    if (state.voiceActive) stopVoiceRecognition();
+
     const input = elements.messageInput;
 
     if (!input) return;
@@ -1404,213 +1405,110 @@ function initializeVoiceRecognition() {
     elements.voiceBtn?.addEventListener("click", toggleVoiceRecording);
 }
 
-async function toggleVoiceRecording() {
-    if (state.mediaRecorder && state.mediaRecorder.state === "recording") {
-        state.mediaRecorder.stop();
+/*
+ * Dictée vocale uniquement : le navigateur convertit la parole en texte.
+ * Aucun MediaRecorder, Blob, fichier WebM ou envoi automatique n'est créé.
+ * L'utilisateur envoie le texte avec le bouton flèche du formulaire.
+ */
+function toggleVoiceRecording() {
+    if (state.voiceActive && state.recognition) {
+        stopVoiceRecognition();
+        showNotification("Dictée arrêtée. Vérifiez le texte, puis appuyez sur la flèche pour l'envoyer.");
         return;
     }
 
-    // Mode dictée de secours pour les navigateurs sans MediaRecorder.
-    if (state.recognition && state.voiceActive && !state.mediaRecorder) {
-        const transcript = await finishVoiceSpeechRecognition();
-        state.voiceActive = false;
-        elements.voiceBtn?.classList.remove("recording");
-        elements.voiceBtn?.setAttribute("aria-label", "Enregistrer un message vocal");
-        elements.voiceBtn?.setAttribute("title", "Enregistrer un message vocal");
-        if (transcript) {
-            if (elements.messageInput) elements.messageInput.value = "";
-            await sendMessage(transcript);
-        } else {
-            showNotification("Aucune parole n'a été reconnue. Réessayez.", "error");
-        }
-        return;
-    }
-
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-        initializeSpeechRecognitionFallback();
-        return;
-    }
-
-    try {
-        state.discardRecording = false;
-        state.voiceStream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-        });
-        state.audioChunks = [];
-
-        const preferred = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
-        const mimeType = preferred.find(type => MediaRecorder.isTypeSupported(type));
-        state.mediaRecorder = new MediaRecorder(
-            state.voiceStream,
-            mimeType ? { mimeType } : undefined
-        );
-
-        state.mediaRecorder.ondataavailable = event => {
-            if (event.data?.size) state.audioChunks.push(event.data);
-        };
-
-        state.mediaRecorder.onerror = event => {
-            console.error("MEDIA RECORDER ERROR:", event.error);
-            showNotification("L'enregistrement vocal a rencontré une erreur.", "error");
-            cleanupVoiceStream();
-        };
-
-        state.mediaRecorder.onstop = async () => {
-            const blob = new Blob(state.audioChunks, {
-                type: state.mediaRecorder?.mimeType || "audio/webm"
-            });
-            const discard = state.discardRecording;
-            const transcript = await finishVoiceSpeechRecognition();
-            cleanupVoiceStream();
-            state.discardRecording = false;
-            if (discard) return;
-
-            // Priorité à la transcription : STEM reçoit du texte plutôt qu'un fichier audio.
-            if (transcript.trim()) {
-                if (elements.messageInput) elements.messageInput.value = "";
-                showNotification("Voix convertie en texte. Envoi à STEM…");
-                await sendMessage(transcript.trim());
-                return;
-            }
-
-            // Repli compatible : si la reconnaissance vocale du navigateur n'est pas
-            // disponible ou n'a rien reconnu, conserver l'envoi audio existant.
-            if (!blob.size) {
-                showNotification("Aucune parole n'a été reconnue. Réessayez en parlant plus près du microphone.", "error");
-                return;
-            }
-            const extension = blob.type.includes("mp4") ? "m4a" : "webm";
-            const audioFile = new File([blob], `message-vocal.${extension}`, { type: blob.type });
-            state.selectedFile = audioFile;
-            if (elements.messageInput && !elements.messageInput.value.trim()) {
-                elements.messageInput.value = "Transcris cet enregistrement, résume son contenu et réponds aux éventuelles questions qu'il contient.";
-            }
-            renderAttachmentPreview();
-            showNotification("Transcription du navigateur indisponible : envoi de l'audio pour analyse.");
-            await sendMessage();
-        };
-
-        startVoiceSpeechRecognition();
-        state.mediaRecorder.start(250);
-        state.voiceActive = true;
-        elements.voiceBtn?.classList.add("recording");
-        elements.voiceBtn?.setAttribute("aria-label", "Arrêter l'enregistrement vocal");
-        elements.voiceBtn?.setAttribute("title", "Arrêter l'enregistrement");
-        showNotification("Enregistrement en cours. Appuyez de nouveau pour terminer.");
-    } catch (error) {
-        console.error("VOICE START ERROR:", error);
-        showNotification(
-            error.name === "NotAllowedError"
-                ? "Autorisez l'accès au microphone pour enregistrer votre voix."
-                : "Impossible de démarrer le microphone. Vérifiez la connexion sécurisée et les permissions.",
-            "error"
-        );
-        cleanupVoiceStream();
-    }
-}
-
-function startVoiceSpeechRecognition() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    state.voiceTranscript = "";
-    state.voiceInterim = "";
-    state.voiceRecognitionFailed = false;
-    if (!SpeechRecognition) return false;
+    if (!SpeechRecognition) {
+        showNotification("La dictée vocale n'est pas prise en charge par ce navigateur. Utilisez Chrome à jour et autorisez le microphone.", "error");
+        return;
+    }
 
     try {
         const recognition = new SpeechRecognition();
-        recognition.lang = elements.languageSelect?.value || "fr-FR";
+        recognition.lang = elements.languageSelect?.value || storageGet("conversation_language") || "fr-FR";
         recognition.continuous = true;
         recognition.interimResults = true;
         recognition.maxAlternatives = 1;
+
+        state.voiceBaseText = String(elements.messageInput?.value || "").trim();
+        state.voiceTranscript = "";
+        state.voiceInterim = "";
+        state.voiceRecognitionFailed = false;
+        state.recognition = recognition;
+        state.voiceActive = true;
+
         recognition.onresult = event => {
             let interim = "";
             for (let i = event.resultIndex; i < event.results.length; i++) {
                 const result = event.results[i];
-                const text = result?.[0]?.transcript || "";
-                if (result.isFinal && text.trim()) state.voiceTranscript += `${text.trim()} `;
-                else if (!result.isFinal) interim += text;
+                const spoken = result?.[0]?.transcript || "";
+                if (result.isFinal && spoken.trim()) {
+                    state.voiceTranscript += `${spoken.trim()} `;
+                } else if (!result.isFinal) {
+                    interim += spoken;
+                }
             }
             state.voiceInterim = interim;
+            const combined = `${state.voiceBaseText} ${state.voiceTranscript} ${state.voiceInterim}`.trim();
             if (elements.messageInput) {
-                elements.messageInput.value = `${state.voiceTranscript}${state.voiceInterim}`.trim();
+                elements.messageInput.value = combined;
                 autoResizeTextarea();
+                elements.messageInput.dispatchEvent(new Event("input", { bubbles: true }));
             }
         };
+
         recognition.onerror = event => {
-            if (event.error !== "aborted" && event.error !== "no-speech") {
-                state.voiceRecognitionFailed = true;
-                console.warn("VOICE TRANSCRIPTION ERROR:", event.error);
+            if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+                showNotification("Autorisez l'accès au microphone dans les paramètres du navigateur.", "error");
+            } else if (event.error === "network") {
+                showNotification("La reconnaissance vocale est indisponible. Vérifiez la connexion Internet et réessayez.", "error");
+            } else if (event.error !== "no-speech" && event.error !== "aborted") {
+                showNotification("La dictée vocale a rencontré un problème. Réessayez.", "error");
             }
+            state.voiceRecognitionFailed = true;
         };
-        recognition.onend = () => { state.voiceRecognitionEnded = true; };
-        state.recognition = recognition;
-        state.voiceRecognitionEnded = false;
+
+        recognition.onend = () => {
+            // Ne jamais envoyer ici : le texte reste dans le champ de saisie.
+            state.voiceActive = false;
+            if (state.recognition === recognition) state.recognition = null;
+            elements.voiceBtn?.classList.remove("recording");
+            elements.voiceBtn?.setAttribute("aria-label", "Dicter un message");
+            elements.voiceBtn?.setAttribute("title", "Dicter un message");
+            if (elements.messageInput) autoResizeTextarea();
+        };
+
         recognition.start();
-        return true;
+        elements.voiceBtn?.classList.add("recording");
+        elements.voiceBtn?.setAttribute("aria-label", "Arrêter la dictée vocale");
+        elements.voiceBtn?.setAttribute("title", "Arrêter la dictée vocale");
+        showNotification("Parlez : vos paroles apparaîtront dans le champ. Appuyez sur la flèche pour envoyer.");
     } catch (error) {
-        state.voiceRecognitionFailed = true;
+        console.error("VOICE RECOGNITION START ERROR:", error);
+        state.voiceActive = false;
         state.recognition = null;
-        console.warn("VOICE TRANSCRIPTION START ERROR:", error);
-        return false;
+        elements.voiceBtn?.classList.remove("recording");
+        showNotification("Impossible de démarrer la dictée. Vérifiez les permissions du microphone et réessayez.", "error");
     }
-}
-
-async function finishVoiceSpeechRecognition() {
-    const recognition = state.recognition;
-    if (recognition) {
-        try { recognition.stop(); } catch (error) {
-            console.warn("VOICE TRANSCRIPTION STOP ERROR:", error);
-        }
-        // L'API Web Speech peut livrer son dernier résultat juste après stop().
-        const startedAt = Date.now();
-        while (!state.voiceRecognitionEnded && Date.now() - startedAt < 1800) {
-            await new Promise(resolve => window.setTimeout(resolve, 50));
-        }
-    }
-    const transcript = String(state.voiceTranscript || "").trim();
-    state.recognition = null;
-    state.voiceInterim = "";
-    return transcript;
-}
-
-function initializeSpeechRecognitionFallback() {
-    const supported = startVoiceSpeechRecognition();
-    if (!supported) {
-        showNotification("La reconnaissance vocale n'est pas disponible dans ce navigateur. Essayez Chrome à jour.", "error");
-        return;
-    }
-    state.voiceActive = true;
-    elements.voiceBtn?.classList.add("recording");
-    elements.voiceBtn?.setAttribute("aria-label", "Arrêter la dictée vocale");
-    elements.voiceBtn?.setAttribute("title", "Arrêter la dictée vocale");
-    showNotification("Parlez : votre voix sera convertie en texte.");
-}
-
-function cleanupVoiceStream() {
-    state.voiceActive = false;
-    state.voiceStream?.getTracks().forEach(track => track.stop());
-    state.voiceStream = null;
-    state.mediaRecorder = null;
-    state.audioChunks = [];
-    elements.voiceTranscript = "";
-    state.voiceInterim = "";
-    elements.voiceBtn?.classList.remove("recording");
-    elements.voiceBtn?.setAttribute("aria-label", "Enregistrer un message vocal");
-    elements.voiceBtn?.setAttribute("title", "Enregistrer un message vocal");
 }
 
 function stopVoiceRecognition() {
-    const wasRecording = state.mediaRecorder?.state === "recording";
-    if (wasRecording) {
-        state.discardRecording = true;
-        try { state.mediaRecorder.stop(); } catch (error) { console.warn("RECORDER CANCEL ERROR:", error); }
-    }
-    if (state.recognition && state.voiceActive) {
-        try { state.recognition.stop(); } catch (error) { console.warn("VOICE STOP ERROR:", error); }
-    }
-    if (!wasRecording) cleanupVoiceStream();
+    const recognition = state.recognition;
     state.voiceActive = false;
+    state.recognition = null;
+    if (recognition) {
+        // Garder le dernier texte visible et empêcher un résultat tardif de modifier
+        // un message déjà envoyé.
+        recognition.onresult = null;
+        recognition.onerror = null;
+        recognition.onend = null;
+        try { recognition.stop(); } catch (error) {
+            console.warn("VOICE RECOGNITION STOP ERROR:", error);
+        }
+    }
     elements.voiceBtn?.classList.remove("recording");
+    elements.voiceBtn?.setAttribute("aria-label", "Dicter un message");
+    elements.voiceBtn?.setAttribute("title", "Dicter un message");
 }
 
 function getFileMimeType(file) {
