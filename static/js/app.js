@@ -77,7 +77,22 @@ const elements = {
     liveStatusText: document.getElementById("liveStatusText"),
     endLiveBtn: document.getElementById("endLiveBtn"),
 
-    chatArea: document.getElementById("chatArea")
+    chatArea: document.getElementById("chatArea"),
+    subscriptionCurrent: document.getElementById("subscriptionCurrent"),
+    buySubscriptionBtn: document.getElementById("buySubscriptionBtn"),
+    upgradeSubscriptionBtn: document.getElementById("upgradeSubscriptionBtn"),
+    currentSubscriptionBtn: document.getElementById("currentSubscriptionBtn"),
+    subscriptionPurchase: document.getElementById("subscriptionPurchase"),
+    subscriptionPurchaseTitle: document.getElementById("subscriptionPurchaseTitle"),
+    subscriptionPlan: document.getElementById("subscriptionPlan"),
+    subscriptionDuration: document.getElementById("subscriptionDuration"),
+    subscriptionCurrency: document.getElementById("subscriptionCurrency"),
+    subscriptionAmount: document.getElementById("subscriptionAmount"),
+    subscriptionMethod: document.getElementById("subscriptionMethod"),
+    subscriptionReference: document.getElementById("subscriptionReference"),
+    cancelSubscriptionBtn: document.getElementById("cancelSubscriptionBtn"),
+    submitSubscriptionBtn: document.getElementById("submitSubscriptionBtn"),
+    subscriptionFeedback: document.getElementById("subscriptionFeedback")
 };
 
 
@@ -1211,12 +1226,144 @@ function initializeSettings() {
         showNotification("Paramètres enregistrés.");
     });
     elements.speechRate?.addEventListener("input", updateSpeechRateLabel);
+    initializeSubscriptionSettings();
+}
+
+let subscriptionCache = null;
+let subscriptionAction = "buy";
+
+function initializeSubscriptionSettings() {
+    elements.buySubscriptionBtn?.addEventListener("click", () => openSubscriptionPurchase("buy"));
+    elements.upgradeSubscriptionBtn?.addEventListener("click", () => openSubscriptionPurchase("upgrade"));
+    elements.currentSubscriptionBtn?.addEventListener("click", loadSubscriptionDetails);
+    elements.cancelSubscriptionBtn?.addEventListener("click", () => {
+        if (elements.subscriptionPurchase) elements.subscriptionPurchase.hidden = true;
+        setSubscriptionFeedback("");
+    });
+    elements.subscriptionPlan?.addEventListener("change", updateSubscriptionPriceOptions);
+    elements.subscriptionDuration?.addEventListener("change", updateSubscriptionAmount);
+    elements.subscriptionCurrency?.addEventListener("change", updateSubscriptionAmount);
+    elements.submitSubscriptionBtn?.addEventListener("click", submitSubscriptionRequest);
+}
+
+function setSubscriptionFeedback(message, isError = false) {
+    if (!elements.subscriptionFeedback) return;
+    elements.subscriptionFeedback.textContent = message;
+    elements.subscriptionFeedback.classList.toggle("error", Boolean(isError));
+}
+
+async function loadSubscriptionDetails() {
+    if (!elements.subscriptionCurrent) return;
+    elements.subscriptionCurrent.innerHTML = '<span class="subscription-muted">Chargement…</span>';
+    setSubscriptionFeedback("");
+    try {
+        const response = await fetch("/web/subscription", { credentials: "same-origin", headers: { "Accept": "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || "Impossible de charger votre abonnement.");
+        subscriptionCache = data;
+        renderSubscriptionDetails(data);
+    } catch (error) {
+        elements.subscriptionCurrent.textContent = error.message || "Erreur de chargement.";
+        setSubscriptionFeedback(error.message || "Erreur de chargement.", true);
+    }
+}
+
+function renderSubscriptionDetails(data) {
+    const sub = data.subscription || {};
+    const usage = data.usage || {};
+    const plan = String(sub.plan || sub.current_plan || usage.plan || "FREE").toUpperCase();
+    const used = Number(typeof usage === "number" ? usage : (usage.used ?? usage.requests_used ?? usage.count ?? 0));
+    const rawLimit = usage.daily_limit ?? usage.limit ?? ({ FREE: 50, PLUS: 500, PREMIUM: 2000, PRO: null }[plan]);
+    const limit = rawLimit === null || rawLimit === undefined ? null : Number(rawLimit);
+    const remaining = usage.remaining ?? (limit === null ? "Illimité" : Math.max(0, limit - used));
+    const expiry = sub.expires_at || sub.expiration_date || sub.end_date || sub.expires_on || null;
+    const expiryText = expiry ? new Date(expiry).toLocaleDateString("fr-FR") : (plan === "FREE" ? "Sans expiration" : "À confirmer");
+    const quotaText = limit === null ? "Illimité" : `${used} / ${limit} requêtes aujourd’hui`;
+    elements.subscriptionCurrent.innerHTML = `<div><strong>Formule actuelle :</strong> ${escapeHtml(plan)}</div><div><strong>Utilisation :</strong> ${escapeHtml(quotaText)}</div><div><strong>Restant :</strong> ${escapeHtml(String(remaining))}</div><div><strong>Expiration :</strong> ${escapeHtml(expiryText)}</div>`;
+}
+
+function openSubscriptionPurchase(action) {
+    subscriptionAction = action;
+    if (!elements.subscriptionPurchase) return;
+    elements.subscriptionPurchase.hidden = false;
+    if (elements.subscriptionPurchaseTitle) elements.subscriptionPurchaseTitle.textContent = action === "upgrade" ? "Passer à une formule supérieure" : "Acheter un abonnement";
+    if (action === "upgrade" && subscriptionCache) {
+        const current = String(subscriptionCache.subscription?.plan || "FREE").toUpperCase();
+        const rank = { FREE: 0, PLUS: 1, PREMIUM: 2, PRO: 3 };
+        const next = Object.keys(rank).find(plan => rank[plan] > (rank[current] ?? 0));
+        if (!next) {
+            elements.subscriptionPurchase.hidden = true;
+            setSubscriptionFeedback("Votre compte utilise déjà la formule PRO, la formule la plus élevée.");
+            return;
+        }
+        if (elements.subscriptionPlan) elements.subscriptionPlan.value = next;
+    }
+    updateSubscriptionPriceOptions();
+    setSubscriptionFeedback("");
+    elements.subscriptionPurchase.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function updateSubscriptionPriceOptions() {
+    if (!elements.subscriptionPlan || !elements.subscriptionDuration) return;
+    const plan = elements.subscriptionPlan.value;
+    const durations = plan === "PLUS" ? [7, 14] : [30];
+    const labels = plan === "PLUS" ? ["7 jours — 1,99 USD", "14 jours — 7,99 USD"] : ["30 jours — " + (plan === "PREMIUM" ? "25,00" : "35,00") + " USD"];
+    elements.subscriptionDuration.innerHTML = durations.map((days, i) => `<option value="${days}">${labels[i]}</option>`).join("");
+    updateSubscriptionAmount();
+}
+
+function updateSubscriptionAmount() {
+    if (!elements.subscriptionAmount || !elements.subscriptionPlan || !elements.subscriptionDuration) return;
+    const plan = elements.subscriptionPlan.value;
+    const days = Number(elements.subscriptionDuration.value);
+    const usd = plan === "PLUS" ? (days === 7 ? 1.99 : 7.99) : plan === "PREMIUM" ? 25 : 35;
+    const currency = elements.subscriptionCurrency?.value || "USD";
+    // Pour les devises autres que USD, le montant doit être saisi selon le tarif communiqué à l'utilisateur.
+    elements.subscriptionAmount.value = currency === "USD" ? usd.toFixed(2) : "";
+}
+
+async function submitSubscriptionRequest() {
+    const plan = elements.subscriptionPlan?.value;
+    const duration = Number(elements.subscriptionDuration?.value);
+    const currency = elements.subscriptionCurrency?.value || "USD";
+    const amount = Number(elements.subscriptionAmount?.value);
+    const method = elements.subscriptionMethod?.value.trim();
+    const reference = elements.subscriptionReference?.value.trim();
+    if (!plan || !duration || !Number.isFinite(amount) || amount <= 0 || !method || !reference) {
+        setSubscriptionFeedback("Complétez le montant, le moyen de paiement et la référence de transaction.", true);
+        return;
+    }
+    if (elements.submitSubscriptionBtn) {
+        elements.submitSubscriptionBtn.disabled = true;
+        elements.submitSubscriptionBtn.textContent = "Envoi…";
+    }
+    setSubscriptionFeedback("");
+    try {
+        const response = await fetch("/web/subscription/payment", {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
+            body: JSON.stringify({ plan, duration_days: duration, currency, amount, method, reference })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || "La demande n’a pas pu être envoyée.");
+        setSubscriptionFeedback("Demande enregistrée. Votre abonnement sera activé après vérification du paiement.");
+        if (elements.subscriptionPurchase) elements.subscriptionPurchase.hidden = true;
+        await loadSubscriptionDetails();
+    } catch (error) {
+        setSubscriptionFeedback(error.message || "Erreur pendant l’envoi.", true);
+    } finally {
+        if (elements.submitSubscriptionBtn) {
+            elements.submitSubscriptionBtn.disabled = false;
+            elements.submitSubscriptionBtn.textContent = "Envoyer la demande";
+        }
+    }
 }
 
 function openSettings() {
     if (!elements.settingsOverlay) return;
     elements.settingsOverlay.hidden = false;
     elements.settingsOverlay.setAttribute("aria-hidden", "false");
+    loadSubscriptionDetails();
 }
 
 function closeSettings() {
