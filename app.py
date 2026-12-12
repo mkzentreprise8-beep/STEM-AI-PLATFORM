@@ -1,7 +1,7 @@
 
 # ==========================================================
 # STEM PLATFORM
-# VERSION 0.10.8
+# VERSION 0.10.11
 # CENTRAL BRAIN 2.5.4
 # DATABASE 2.4.1
 # API 1.7.2
@@ -57,10 +57,10 @@ from pydantic import BaseModel, Field
 
 PLATFORM_NAME = "STEM PLATFORM"
 
-PLATFORM_VERSION = "0.10.8"
-BRAIN_VERSION = "2.5.4"
+PLATFORM_VERSION = "0.10.13"
+BRAIN_VERSION = "2.5.5"
 DATABASE_VERSION = "2.4.1"
-API_VERSION = "1.7.2"
+API_VERSION = "1.7.3"
 
 CREATOR_NAME = "MKZ ENTREPRISE"
 
@@ -948,6 +948,24 @@ async def web_chat(
     }
 
 
+@app.get("/web/history")
+async def web_history(request: Request):
+    """Expose l'historique central du compte connecté, jamais celui d'un autre compte."""
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+
+    result = await appeler_stem_api(
+        "GET",
+        "/app/history?limit=200",
+        token=session["token"]
+    )
+    history = extraire_valeur(result, "history", "messages")
+    if not isinstance(history, list):
+        history = []
+    return {"status": "success", "history": history, "total": len(history)}
+
+
 @app.post("/web/analyze")
 async def web_analyze(
     request: Request,
@@ -1005,7 +1023,8 @@ async def web_analyze(
     message = f"[Consigne de langue : réponds en {language_names.get(language, 'français')}.]\n\n{message}"
     headers = obtenir_entetes_api(session["token"])
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(180.0), follow_redirects=False) as client:
+        logger.info("Analyse fichier démarrée : nom=%s type=%s taille=%s octets", file.filename or "fichier", mime_type, len(contenu))
+        async with httpx.AsyncClient(timeout=httpx.Timeout(240.0), follow_redirects=False) as client:
             response = await client.post(
                 f"{API_URL}/app/analyze",
                 headers={key: value for key, value in headers.items() if key.lower() != "content-type"},
@@ -1019,14 +1038,17 @@ async def web_analyze(
         if response.status_code >= 400:
             detail = result.get("detail") if isinstance(result, dict) else None
             raise HTTPException(status_code=response.status_code, detail=detail or "L'analyse du fichier a échoué.")
+        logger.info("Réponse API analyse reçue : statut=%s type=%s", response.status_code, mime_type)
         answer = extraire_valeur(result, "response", "answer", "reply")
         if not answer:
             raise HTTPException(status_code=502, detail="Réponse d'analyse non reconnue.")
         return {"status": "success", "service": "STEM", "answer": answer, "response": answer}
     except httpx.TimeoutException:
-        raise HTTPException(status_code=504, detail="L'analyse a dépassé le délai autorisé.")
+        logger.exception("Délai dépassé pendant le transfert/analyse du fichier (%s).", mime_type)
+        raise HTTPException(status_code=504, detail="L'analyse a dépassé le délai autorisé. Réessaie avec un fichier plus court ou plus léger.")
     except httpx.RequestError:
-        raise HTTPException(status_code=502, detail="Connexion au cerveau STEM impossible.")
+        logger.exception("Connexion API impossible pendant l'analyse du fichier (%s).", mime_type)
+        raise HTTPException(status_code=502, detail="Connexion au cerveau STEM impossible. Réessaie dans quelques instants.")
     finally:
         await file.close()
 

@@ -81,7 +81,7 @@ Responsabilités :
 - Historique.
 - Administration.
 
-Version de référence : `1.7.2`
+Version de référence : `1.7.3`
 
 ### Web Platform
 Interface destinée aux utilisateurs.
@@ -337,10 +337,10 @@ Avant la mise en production :
 
 | Composant | Version |
 |---|---|
-| STEM BRAIN | 2.5.4 |
+| STEM BRAIN | 2.5.5 |
 | STEM DATABASE | 2.4.1 |
-| STEM API | 1.7.2 |
-| Web Platform / app.py | 0.10.8 |
+| STEM API | 1.7.3 |
+| Web Platform / app.py | 0.10.9 |
 | requirements.txt | 1.1.0 |
 | Frontend JavaScript | 2.1.1 |
 | Interface CSS | 3.1.0 |
@@ -450,7 +450,7 @@ Dépendances ajoutées : `pypdf`, `python-docx`, `openpyxl` et `python-pptx`. Le
 Après déploiement, chaque utilisateur devra se connecter une fois pour établir le nouveau cookie persistant. Une déconnexion volontaire, la révocation du jeton ou son expiration demandera une nouvelle connexion.
 
 
-## Version 0.10.8 — assistant multidisciplinaire
+## Version 0.10.9 — assistant multidisciplinaire
 
 - Le cerveau central adopte une consigne généraliste : STEM ne doit plus être
   présenté ni orienté comme un assistant réservé à la programmation.
@@ -483,10 +483,10 @@ La prochaine étape Academy doit ajouter :
 Aucune certification institutionnelle ou accréditation externe ne doit être
 revendiquée avant la conclusion et la vérification d'un partenariat réel.
 
-**Version de travail : 0.10.8 — évolution multidisciplinaire initiale.**
+**Version de travail : 0.10.9 — évolution multidisciplinaire initiale.**
 
 
-### Registre central des attestations — version 0.10.8
+### Registre central des attestations — version 0.10.9
 
 La réussite de la formation IA est maintenant enregistrée dans la base centrale
 de STEM API. Le serveur vérifie les réponses de l'évaluation, attribue une
@@ -501,10 +501,10 @@ pas une reconnaissance universitaire, étatique ou professionnelle externe.
 Un QR code est généré pour chaque certificat et pointe vers sa page de vérification publique.
 
 
-### Déploiement 0.10.8 — deux services
+### Déploiement 0.10.9 — deux services
 
 Cette mise à jour du registre de certificats nécessite que **la Web Platform et
-la STEM API centrale** exécutent toutes les deux le code 0.10.8/1.7.2 fourni
+la STEM API centrale** exécutent toutes les deux le code 0.10.9/1.7.3 fourni
 dans cette archive :
 
 - Service Web : commande de démarrage `uvicorn app:app --host 0.0.0.0 --port $PORT`
@@ -519,3 +519,61 @@ automatiquement au démarrage de la base ; ne supprime pas la base de production
 Si seul le service Web est mis à jour, l'émission et la vérification centrale
 des certificats ne fonctionneront pas tant que l'API centrale n'aura pas été
 mise à jour elle aussi.
+
+
+## Correctif 0.10.9 — traitement audio et pièces jointes
+
+- Délai navigateur dédié aux fichiers porté à 260 secondes, distinct du délai des messages texte.
+- Délai de transfert plateforme/API porté à 240 secondes.
+- Appel Gemini synchrone exécuté dans un thread côté API pour ne pas bloquer la boucle événementielle FastAPI.
+- Journaux ajoutés aux étapes de réception, d'envoi au modèle et de retour d'analyse (sans enregistrer le contenu audio).
+- Les erreurs de requête sont maintenant affichées dans la conversation et la pièce jointe reste disponible pour une nouvelle tentative.
+
+Ce correctif améliore le chemin de traitement et le diagnostic ; un essai sur Render avec un véritable enregistrement reste nécessaire pour confirmer le fonctionnement de bout en bout.
+
+
+## Version 0.10.10 — dictée vocale convertie en texte
+
+- Pendant l'enregistrement au microphone, le navigateur tente une reconnaissance vocale continue selon la langue sélectionnée.
+- Le texte reconnu est affiché dans le champ de message puis envoyé au chat comme un message texte normal, sans joindre le fichier audio.
+- Si l'API de reconnaissance vocale du navigateur n'est pas disponible ou ne reconnaît aucune parole, le mécanisme d'envoi audio existant reste disponible comme solution de repli.
+- Le bouton microphone conserve son apparence et son fonctionnement d'enregistrement/arrêt.
+- Cette fonction dépend de la prise en charge de Web Speech API par le navigateur et de sa connexion au service de reconnaissance. Un essai réel sur Android/Chrome reste nécessaire.
+
+**Version plateforme : 0.10.10.** Les versions BRAIN 2.5.5, API 1.7.3 et DATABASE 2.4.1 ne changent pas dans cette mise à jour.
+
+
+## Version 0.10.11 — interface noire et interactions tactiles
+
+- Fond noir profond avec une lumière diffuse discrète en arrière-plan.
+- Surfaces, barre latérale et champ de saisie assombris sans perdre le contraste du texte.
+- Suppression des cadres de focus au clic tactile ; indicateur de focus conservé pour la navigation au clavier.
+- Le champ de saisie garde sa forme et sa bordure au focus, sans changement carré ou saut visuel.
+- Suppression des transformations brusques au toucher sur les boutons principaux.
+- Taille de texte mobile fixée à 16 px dans le champ pour éviter les zooms automatiques intempestifs.
+- Aucun changement aux routes API, à la base de données, au traitement vocal, au mode Live ou à l'historique.
+
+**Version plateforme : 0.10.11.** BRAIN 2.5.5, API 1.7.3 et DATABASE 2.4.1 inchangés.
+
+Les vérifications statiques ne remplacent pas un essai sur téléphone Android et sur Render.
+
+
+## Version 0.10.12 — finition de l'interface et identité publique
+
+- Conservation du thème noir profond et des interactions tactiles fluides.
+- En-tête latéral et mobile affichant uniquement « STEM », sans étoile adjacente.
+- Renforcement des règles d'identité : seul MKZ ENTREPRISE peut être cité comme créateur/éditeur ; aucune identité personnelle ne doit être reprise depuis le profil, l'historique ou les mémoires.
+- Détection élargie des questions sur le créateur pour renvoyer une réponse institutionnelle déterministe.
+- Aucune modification volontaire des fonctionnalités de compte, historique, Academy, certificats, pièces jointes, voix, Live ou abonnements.
+
+
+## Version 0.10.13 — clavier mobile et historique synchronisé
+
+- Ajustement de la hauteur de l'application sur Android avec `visualViewport` afin que le clavier ne fasse plus disparaître la zone de conversation.
+- Le champ de saisie ne reçoit plus le focus automatiquement à l'ouverture d'une nouvelle conversation, évitant l'apparition immédiate du clavier.
+- Ajout d'une route web authentifiée `/web/history` qui récupère l'historique central via l'API STEM avec le jeton du compte connecté.
+- Synchronisation de cet historique dans la liste locale, avec conservation des conversations locales en cas d'indisponibilité réseau.
+- L'historique central de l'API actuelle est une chronologie par compte ; les conversations locales déjà séparées restent visibles sur l'appareil où elles ont été créées.
+- Vérifications effectuées : compilation Python et contrôle syntaxique JavaScript. Un essai réel sur Android, deux navigateurs et Render reste nécessaire.
+
+**Version plateforme : 0.10.13.** BRAIN 2.5.5, API 1.7.3 et DATABASE 2.4.1 inchangés.
