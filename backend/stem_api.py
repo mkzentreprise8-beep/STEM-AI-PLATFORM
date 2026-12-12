@@ -1,9 +1,9 @@
 
 # ==========================================================
 # STEM - CENTRAL API
-# VERSION 1.7.1
-# CONNECTEE A STEM BRAIN 2.5.2
-# COMPATIBLE STEM DATABASE 2.4.0+
+# VERSION 1.7.2
+# CONNECTEE A STEM BRAIN 2.5.4
+# COMPATIBLE STEM DATABASE 2.4.1+
 # FASTAPI / PYDROID 3 / RENDER
 # ==========================================================
 
@@ -52,7 +52,7 @@ except ImportError:
 # CONFIGURATION
 # ==========================================================
 
-API_VERSION = "1.7.1"
+API_VERSION = "1.7.2"
 
 BRAIN_VERSION = getattr(
     brain,
@@ -1224,6 +1224,75 @@ async def app_analyze(
         raise HTTPException(status_code=500, detail="Erreur interne pendant l'analyse du fichier.")
     finally:
         await file.close()
+
+
+@app.post("/app/academy/certificates")
+def academy_issue_certificate(
+    data: Dict[str, Any] = Body(...),
+    user: dict = Depends(_require_app_user)
+):
+    course_id = str(data.get("course_id", "")).strip()
+    # Le serveur contrôle le catalogue et le seuil : le navigateur ne peut
+    # pas choisir librement un intitulé ni déclarer une réussite arbitraire.
+    courses = {
+        "ia-fondamentaux-01": {
+            "title": "Les fondamentaux de l'intelligence artificielle",
+            "max_score": 3
+        }
+    }
+    course = courses.get(course_id)
+    if not course:
+        raise HTTPException(status_code=400, detail="Formation inconnue.")
+    correct_answers = [0, 1, 1]
+    answers = data.get("answers")
+    if not isinstance(answers, list) or len(answers) != len(correct_answers):
+        raise HTTPException(status_code=400, detail="Réponses d'évaluation incomplètes.")
+    try:
+        normalized_answers = [int(value) for value in answers]
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Réponses d'évaluation invalides.")
+    score = sum(
+        answer == correct
+        for answer, correct in zip(normalized_answers, correct_answers)
+    )
+    if score != course["max_score"]:
+        raise HTTPException(
+            status_code=403,
+            detail="L'évaluation finale n'a pas été réussie."
+        )
+
+    db = obtenir_base()
+    code = "STEM-" + datetime.now(timezone.utc).strftime("%Y") + "-" + uuid4().hex[:12].upper()
+    try:
+        certificate = db.create_academy_certificate(
+            user["id"], code, course_id, course["title"],
+            user.get("display_name") or "Apprenant",
+            score, course["max_score"]
+        )
+    except Exception:
+        logger.exception("Échec d'enregistrement du certificat Academy.")
+        raise HTTPException(status_code=500, detail="Enregistrement du certificat impossible.")
+
+    return {
+        "status": "issued",
+        "certificate": certificate,
+        "verification_path": "/certificates/verify/" + certificate["certificate_code"]
+    }
+
+
+@app.get("/certificates/verify/{certificate_code}")
+def academy_verify_certificate(certificate_code: str):
+    if not re.fullmatch(r"STEM-[0-9]{4}-[A-F0-9]{12}", certificate_code or ""):
+        raise HTTPException(status_code=404, detail="Certificat introuvable.")
+    certificate = obtenir_base().get_academy_certificate(certificate_code)
+    if not certificate or certificate.get("status") != "valid":
+        raise HTTPException(status_code=404, detail="Certificat invalide ou introuvable.")
+    return {
+        "status": "valid",
+        "issuer": "STEM — MKZ ENTREPRISE",
+        "certificate": certificate,
+        "recognition": "Attestation interne de réussite STEM Academy ; elle ne constitue pas un diplôme ni une accréditation externe."
+    }
 
 
 @app.get("/app/profile")

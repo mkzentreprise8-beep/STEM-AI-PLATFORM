@@ -3,8 +3,8 @@
 # STEM - DATABASE
 # VERSION 2.4.1
 # SQLite LOCAL + PostgreSQL RENDER
-# Compatible STEM BRAIN 2.4.x
-# Compatible STEM API 1.5.x
+# Compatible STEM BRAIN 2.5.x
+# Compatible STEM API 1.7.x
 #
 # SECURITE :
 # - Isolation des conversations par utilisateur
@@ -364,6 +364,23 @@ class StemDatabase:
                     REFERENCES users(id)
                     ON DELETE CASCADE
             )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS academy_certificates (
+                id {id_type},
+                user_id {foreign_id} NOT NULL,
+                certificate_code TEXT NOT NULL UNIQUE,
+                course_id TEXT NOT NULL,
+                course_title TEXT NOT NULL,
+                learner_name TEXT NOT NULL,
+                score INTEGER NOT NULL,
+                max_score INTEGER NOT NULL,
+                issued_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'valid',
+                FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+                UNIQUE(user_id, course_id)
+            )
             """
         ]
 
@@ -401,6 +418,11 @@ class StemDatabase:
                 """
                 CREATE INDEX IF NOT EXISTS idx_usage_date
                 ON usage(usage_date)
+                """,
+
+                """
+                CREATE INDEX IF NOT EXISTS idx_academy_certificates_code
+                ON academy_certificates(certificate_code)
                 """
             ]
 
@@ -1957,7 +1979,52 @@ class StemDatabase:
         return True
 
     # ======================================================
-    # 15. SANTÉ DE LA BASE
+    # 15. CERTIFICATS STEM ACADEMY
+    # ======================================================
+
+    @synchronized
+    def create_academy_certificate(
+        self, user_id, certificate_code, course_id,
+        course_title, learner_name, score, max_score
+    ):
+        user_id = self._validate_user_id(user_id)
+        existing = self._execute(
+            "SELECT * FROM academy_certificates WHERE user_id = ? AND course_id = ?",
+            (user_id, str(course_id))
+        ).fetchone()
+        if existing:
+            return self._dict(existing)
+
+        issued_at = self._now()
+        self._execute("""
+            INSERT INTO academy_certificates
+            (user_id, certificate_code, course_id, course_title,
+             learner_name, score, max_score, issued_at, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'valid')
+        """, (
+            user_id, str(certificate_code), str(course_id),
+            str(course_title), str(learner_name), int(score),
+            int(max_score), issued_at
+        ))
+        self._commit()
+        row = self._execute(
+            "SELECT * FROM academy_certificates WHERE certificate_code = ?",
+            (str(certificate_code),)
+        ).fetchone()
+        return self._dict(row)
+
+    @synchronized
+    def get_academy_certificate(self, certificate_code):
+        row = self._execute(
+            "SELECT certificate_code, course_id, course_title, learner_name, "
+            "score, max_score, issued_at, status FROM academy_certificates "
+            "WHERE certificate_code = ?",
+            (str(certificate_code),)
+        ).fetchone()
+        return self._dict(row)
+
+    # ======================================================
+    # 16. SANTÉ DE LA BASE
     # ======================================================
 
     @synchronized
@@ -1975,7 +2042,7 @@ class StemDatabase:
         }
 
     # ======================================================
-    # 16. FERMETURE
+    # 17. FERMETURE
     # ======================================================
 
     @synchronized
