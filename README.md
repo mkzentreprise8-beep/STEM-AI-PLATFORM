@@ -604,3 +604,25 @@ Le bouton microphone utilise la reconnaissance vocale du navigateur pour remplir
 **Version plateforme : 0.10.15.** BRAIN 2.5.6 ; API 1.7.3 et DATABASE 2.4.1
 conservées. Cette mise à jour ne modifie pas les fonctions de dictée, Live,
 comptes, historique, pièces jointes ou abonnements.
+
+---
+
+## Mise à jour STEM 0.10.15 — Abonnement dans les paramètres
+
+La section **Paramètres → Abonnement** permet désormais :
+- de consulter la formule active, l'utilisation quotidienne, le quota restant et l'expiration ;
+- de choisir une formule pour acheter un abonnement ;
+- de sélectionner une formule supérieure à la formule actuelle ;
+- d'envoyer une demande de paiement liée au compte connecté.
+
+Les demandes de paiement sont enregistrées en attente et nécessitent une validation administrative. Aucun fournisseur de paiement automatique (Mobile Money, carte bancaire ou autre) n'est connecté dans cette version : l'envoi du formulaire ne débite pas l'utilisateur et n'active pas automatiquement son abonnement.
+
+
+## Administration sécurisée — version 0.10.16
+
+- Définir la variable d'environnement `STEM_ADMIN_EMAIL` dans Render avec l'adresse e-mail du compte qui doit devenir administrateur.
+- Si ce compte existe déjà, sa connexion suivante lui attribuera le rôle administrateur. Sinon, créer d'abord le compte avec cette adresse puis se connecter.
+- Ouvrir `/admin` après connexion pour rechercher les comptes, modifier les e-mails et noms, suspendre/réactiver, gérer les abonnements, réinitialiser un mot de passe et révoquer les sessions.
+- Les mots de passe ne sont jamais lisibles ni récupérables : seuls leurs hash PBKDF2 sont stockés. Une réinitialisation invalide les sessions actives.
+- Garder `STEM_ADMIN_EMAIL`, `JWT_SECRET_KEY`, `STEM_API_KEY` et `SESSION_SECRET` dans les variables d'environnement Render, jamais dans GitHub.
+- L'API d'administration exige un JWT valide dont le rôle `admin` est vérifié côté serveur.

@@ -57,7 +57,7 @@ from pydantic import BaseModel, Field
 
 PLATFORM_NAME = "STEM PLATFORM"
 
-PLATFORM_VERSION = "0.10.15"
+PLATFORM_VERSION = "0.10.16"
 BRAIN_VERSION = "2.5.6"
 DATABASE_VERSION = "2.4.1"
 API_VERSION = "1.7.3"
@@ -834,6 +834,73 @@ async def logout_post(request: Request):
 # 18. ESPACE DE DISCUSSION PROTÉGÉ
 # ==========================================================
 
+@app.get("/admin", response_class=HTMLResponse)
+async def admin_page(request: Request):
+    user = await obtenir_utilisateur_connecte(request)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Accès administrateur réservé.")
+    return afficher_page(request, "admin.html", {"user": user})
+
+
+@app.get("/web/admin/overview")
+async def web_admin_overview(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("GET", "/admin/overview", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Accès refusé."))
+    return data
+
+
+@app.get("/web/admin/users")
+async def web_admin_users(request: Request, q: str = ""):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("GET", "/admin/users?q=" + quote(q[:120]), token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Accès refusé."))
+    return data
+
+
+@app.patch("/web/admin/users/{user_id}")
+async def web_admin_update_user(request: Request, user_id: int):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    payload = await request.json()
+    status, data = await requete_stem_api("PATCH", f"/admin/users/{user_id}", payload, session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Modification impossible."))
+    return data
+
+
+@app.post("/web/admin/users/{user_id}/reset-password")
+async def web_admin_reset_password(request: Request, user_id: int):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    payload = await request.json()
+    status, data = await requete_stem_api("POST", f"/admin/users/{user_id}/reset-password", payload, session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Réinitialisation impossible."))
+    return data
+
+
+@app.post("/web/admin/users/{user_id}/revoke-sessions")
+async def web_admin_revoke_sessions(request: Request, user_id: int):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("POST", f"/admin/users/{user_id}/revoke-sessions", {}, session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Révocation impossible."))
+    return data
+
+
 @app.get("/platform", response_class=HTMLResponse)
 async def platform(request: Request):
 
@@ -964,6 +1031,71 @@ async def web_history(request: Request):
     if not isinstance(history, list):
         history = []
     return {"status": "success", "history": history, "total": len(history)}
+
+
+@app.get("/web/subscription")
+async def web_subscription(request: Request):
+    """Retourne uniquement l'abonnement et le quota du compte connecté."""
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+
+    subscription = await appeler_stem_api(
+        "GET", "/app/subscription", token=session["token"]
+    )
+    usage = await appeler_stem_api(
+        "GET", "/app/usage", token=session["token"]
+    )
+    plans = await appeler_stem_api("GET", "/plans")
+
+    return {
+        "status": "success",
+        "subscription": extraire_valeur(subscription, "subscription") or {},
+        "usage": extraire_valeur(usage, "usage") or {},
+        "plans": extraire_valeur(plans, "plans") or {}
+    }
+
+
+@app.post("/web/subscription/payment")
+async def web_subscription_payment(request: Request):
+    """Crée une demande de paiement pour l'utilisateur authentifié uniquement."""
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Données de paiement invalides.")
+
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Données de paiement invalides.")
+
+    # L'identifiant utilisateur est obtenu à partir du JWT vérifié, jamais du navigateur.
+    me = await appeler_stem_api("GET", "/auth/me", token=session["token"])
+    user = extraire_valeur(me, "user") or {}
+    user_id = user.get("id")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Session utilisateur invalide.")
+
+    payment_payload = {
+        "user_id": user_id,
+        "plan": payload.get("plan"),
+        "currency": payload.get("currency", "USD"),
+        "amount": payload.get("amount"),
+        "duration_days": payload.get("duration_days"),
+        "method": payload.get("method"),
+        "reference": payload.get("reference")
+    }
+    status, result = await requete_stem_api(
+        "POST", "/payments", payment_payload, token=session["token"]
+    )
+    if status >= 400:
+        raise HTTPException(
+            status_code=status,
+            detail=extraire_message_erreur(result)
+        )
+    return result
 
 
 @app.post("/web/analyze")
