@@ -1,7 +1,7 @@
 
 # ==========================================================
 # STEM PLATFORM
-# VERSION 0.10.11
+# VERSION 0.10.15
 # CENTRAL BRAIN 2.5.4
 # DATABASE 2.4.1
 # API 1.7.2
@@ -57,8 +57,8 @@ from pydantic import BaseModel, Field
 
 PLATFORM_NAME = "STEM PLATFORM"
 
-PLATFORM_VERSION = "0.10.13"
-BRAIN_VERSION = "2.5.5"
+PLATFORM_VERSION = "0.10.15"
+BRAIN_VERSION = "2.5.6"
 DATABASE_VERSION = "2.4.1"
 API_VERSION = "1.7.3"
 

@@ -1,7 +1,7 @@
 
-# STEM PLATFORM
+# STEM
 
-**Votre intelligence artificielle personnelle.**
+**Smart Technology, Evolving Mind — L’intelligence qui évolue avec vous.**
 
 STEM est une plateforme d'intelligence artificielle développée par **MKZ ENTREPRISE**. Elle vise à proposer un assistant intelligent accessible depuis le Web et, progressivement, depuis plusieurs plateformes connectées à un backend central.
 
@@ -567,7 +567,7 @@ Les vérifications statiques ne remplacent pas un essai sur téléphone Android 
 - Aucune modification volontaire des fonctionnalités de compte, historique, Academy, certificats, pièces jointes, voix, Live ou abonnements.
 
 
-## Version 0.10.13 — clavier mobile et historique synchronisé
+## Version 0.10.14 — clavier mobile et historique synchronisé
 
 - Ajustement de la hauteur de l'application sur Android avec `visualViewport` afin que le clavier ne fasse plus disparaître la zone de conversation.
 - Le champ de saisie ne reçoit plus le focus automatiquement à l'ouverture d'une nouvelle conversation, évitant l'apparition immédiate du clavier.
@@ -576,4 +576,31 @@ Les vérifications statiques ne remplacent pas un essai sur téléphone Android 
 - L'historique central de l'API actuelle est une chronologie par compte ; les conversations locales déjà séparées restent visibles sur l'appareil où elles ont été créées.
 - Vérifications effectuées : compilation Python et contrôle syntaxique JavaScript. Un essai réel sur Android, deux navigateurs et Render reste nécessaire.
 
-**Version plateforme : 0.10.13.** BRAIN 2.5.5, API 1.7.3 et DATABASE 2.4.1 inchangés.
+**Version plateforme : 0.10.14.** BRAIN 2.5.5, API 1.7.3 et DATABASE 2.4.1 inchangés.
+
+
+## Version 0.10.14 — Dictée vocale texte
+
+Le bouton microphone utilise la reconnaissance vocale du navigateur pour remplir le champ de message. Il ne crée ni fichier audio temporaire ni pièce jointe et ne déclenche aucun envoi automatique. L’utilisateur envoie le texte avec le bouton flèche. La dictée nécessite un navigateur compatible Web Speech API, une connexion sécurisée HTTPS et l’autorisation du microphone.
+
+
+## Version 0.10.15 — identité protégée et spécialité multidisciplinaire
+
+- La version 0.10.14 VOICE TO TEXT ONLY est conservée comme base : la dictée
+  remplit le champ de texte et seul le bouton d'envoi transmet le message.
+- Les questions sur le créateur, y compris « quel est le nom du créateur ? »,
+  reçoivent une réponse déterministe : « STEM est développé par MKZ ENTREPRISE. »
+- Le nom personnel du créateur ne doit jamais être repris depuis le profil,
+  l'historique, les mémoires ou les messages, ni exposé aux autres utilisateurs.
+- Les questions sur la spécialité de STEM reçoivent une présentation
+  multidisciplinaire couvrant l'apprentissage et les principaux domaines
+  d'assistance.
+- STEM Academy délivre une attestation interne après réussite d'une évaluation ;
+  l'attestation enregistrée dans le registre STEM possède une référence et une
+  page de vérification. Elle ne vaut pas diplôme d'État ni accréditation externe.
+- Le texte public de présentation affiche STEM (sans « AI ») et décrit son
+  caractère multifonctionnel et multidisciplinaire.
+
+**Version plateforme : 0.10.15.** BRAIN 2.5.6 ; API 1.7.3 et DATABASE 2.4.1
+conservées. Cette mise à jour ne modifie pas les fonctions de dictée, Live,
+comptes, historique, pièces jointes ou abonnements.
