@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#171717"><title>Connexion administrateur — STEM</title>
+<link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}?v=0.10.17">
+<link rel="stylesheet" href="{{ url_for('static', path='css/admin.css') }}?v=0.10.17">
+</head>
+<body class="stem-admin-page">
+<header class="admin-topbar"><a href="/" class="admin-brand">✦ STEM</a><span>Accès administrateur sécurisé</span><a href="/login">Connexion utilisateur</a></header>
+<main class="admin-login-shell">
+<section class="admin-login-card">
+<div class="admin-login-symbol">✦</div>
+<p class="admin-eyebrow">ESPACE PRIVÉ</p>
+<h1>Connexion administrateur</h1>
+<p class="admin-login-intro">Saisis le numéro propriétaire et le code API administrateur pour valider l'accès.</p>
+{% if error %}<p class="admin-login-error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/admin/login" autocomplete="off">
+<label for="adminNumber">Numéro administrateur</label>
+<input id="adminNumber" name="whatsapp_id" type="tel" inputmode="tel" placeholder="Numéro autorisé" required maxlength="32" autocomplete="off">
+<label for="adminKey">Code API administrateur</label>
+<input id="adminKey" name="admin_key" type="password" placeholder="Saisir le code API" required autocomplete="new-password">
+<button class="admin-primary admin-login-submit" type="submit">Valider et accéder au tableau de bord</button>
+</form>
+<p class="admin-login-footnote">Le code est transmis au serveur pour vérification. Il n'est pas conservé dans le navigateur ni affiché dans le tableau de bord.</p>
+<a class="admin-login-back" href="/">← Retour à STEM</a>
+</section>
+</main>
+</body></html>
