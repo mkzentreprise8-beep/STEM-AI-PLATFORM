@@ -110,10 +110,10 @@ except (ImportError, ValueError):
 # 1. CONFIGURATION
 # ==========================================================
 
-VERSION = "2.5.1"
+VERSION = "2.5.3"
 
 DATABASE_VERSION = "2.4.0"
-API_VERSION = "1.7.0"
+API_VERSION = "1.7.1"
 
 MODEL = os.getenv(
     "STEM_GEMINI_MODEL",
@@ -143,6 +143,12 @@ MAX_AUTO_MEMORIES = 5
 PERSONALITY = """
 Tu es STEM AI, un assistant d'intelligence artificielle
 développé par MKZ ENTREPRISE.
+
+IDENTITÉ DE MARQUE :
+STEM signifie « Smart Technology, Evolving Mind » :
+une technologie intelligente au service d’un esprit en constante évolution.
+Signature : « L’intelligence qui évolue avec vous. »
+Cette identité exprime l’innovation, l’apprentissage et l’évolution continue.
 
 IDENTITÉ ET COMPORTEMENT :
 
@@ -1392,12 +1398,17 @@ def analyser_media(
         )
 
         gemini_mime_type = "text/plain" if mime_type == "text/csv" else mime_type
+        if gemini_mime_type == "image/jpg":
+            gemini_mime_type = "image/jpeg"
         part = types.Part.from_bytes(data=contenu, mime_type=gemini_mime_type)
         resultat = client.models.generate_content(
             model=MODEL,
-            contents=[prompt, part]
+            contents=[prompt, part],
+            config=types.GenerateContentConfig(temperature=0.35)
         )
-        texte = str(getattr(resultat, "text", None) or "Je n'ai pas pu analyser ce fichier. Réessaie.").strip()
+        texte = str(getattr(resultat, "text", None) or "").strip()
+        if not texte:
+            raise RuntimeError("Gemini a retourné une réponse vide pour le fichier multimédia.")
 
         message_log = f"[Fichier joint : {nom_fichier} | {mime_type}]\n{question}"
         db.save_message(conversation_id, "user", message_log, user_id)
@@ -1407,9 +1418,16 @@ def analyser_media(
         logger.info("Fichier analysé : utilisateur=%s type=%s", whatsapp_id, mime_type)
         return texte
 
-    except Exception:
+    except Exception as erreur:
         logger.exception("Erreur pendant l'analyse d'un fichier.")
-        return "STEM AI rencontre un problème pendant l'analyse du fichier. Vérifie le format et réessaie."
+        message_erreur = str(erreur).lower()
+        if "api key" in message_erreur or "permission_denied" in message_erreur or "unauthenticated" in message_erreur:
+            return "STEM AI : accès Gemini refusé. Vérifie la variable GEMINI_API_KEY sur le serveur."
+        if "unsupported" in message_erreur or "mime" in message_erreur or "format" in message_erreur:
+            return "STEM AI : ce format multimédia n'est pas pris en charge par le modèle Gemini configuré. Essaie une image JPEG/PNG/WEBP ou un audio MP3/WAV/WEBM."
+        if "payload" in message_erreur or "too large" in message_erreur or "size" in message_erreur:
+            return "STEM AI : le fichier est trop volumineux pour l'analyse Gemini. Essaie un fichier plus léger."
+        return "STEM AI rencontre un problème pendant l'analyse du fichier. Vérifie le format, la taille et réessaie."
 
 
 def reflechir(

@@ -1,8 +1,8 @@
 
 # ==========================================================
 # STEM AI - CENTRAL API
-# VERSION 1.6.0
-# CONNECTEE A STEM BRAIN 2.5.0
+# VERSION 1.7.1
+# CONNECTEE A STEM BRAIN 2.5.2
 # COMPATIBLE STEM DATABASE 2.4.0+
 # FASTAPI / PYDROID 3 / RENDER
 # ==========================================================
@@ -52,7 +52,7 @@ except ImportError:
 # CONFIGURATION
 # ==========================================================
 
-API_VERSION = "1.7.0"
+API_VERSION = "1.7.1"
 
 BRAIN_VERSION = getattr(
     brain,
@@ -1176,6 +1176,18 @@ async def app_analyze(
         "video/mp4", "video/mpeg", "video/mov", "video/quicktime", "video/webm"
     }
     mime_type = (file.content_type or "application/octet-stream").lower().split(";")[0].strip()
+    extension = (file.filename or "").lower().rsplit(".", 1)[-1]
+    extension_mime = {
+        "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp",
+        "heic": "image/heic", "heif": "image/heif", "pdf": "application/pdf",
+        "txt": "text/plain", "csv": "text/csv", "webm": "audio/webm", "ogg": "audio/ogg",
+        "opus": "audio/ogg", "m4a": "audio/mp4", "mp3": "audio/mpeg", "wav": "audio/wav",
+        "aac": "audio/aac", "flac": "audio/flac", "mp4": "video/mp4", "mov": "video/quicktime"
+    }
+    if mime_type in ("", "application/octet-stream"):
+        mime_type = extension_mime.get(extension, mime_type)
+    if mime_type == "image/jpg":
+        mime_type = "image/jpeg"
     if mime_type not in allowed_types:
         raise HTTPException(
             status_code=415,
