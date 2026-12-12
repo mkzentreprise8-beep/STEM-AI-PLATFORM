@@ -15,11 +15,12 @@
 
 const STEM_CONFIG = {
     appName: "STEM",
-    version: "2.5.5",
+    version: "2.5.7",
     chatEndpoint: "/web/chat",
     infoEndpoint: "/platform/info",
     maxMessageLength: 12000,
     requestTimeout: 90000,
+    fileRequestTimeout: 260000,
     storagePrefix: "stem_",
     maxConversations: 50
 };
@@ -98,6 +99,9 @@ const state = {
     mediaRecorder: null,
     voiceStream: null,
     audioChunks: [],
+    voiceTranscript: "",
+    voiceInterim: "",
+    voiceRecognitionFailed: false,
     selectedFile: null,
     discardRecording: false,
     speechEnabled: false,
@@ -218,6 +222,8 @@ function initializeApp() {
     initializeKeyboard();
     initializeConversationHistory();
     initializeAdditionalButtons();
+    // L'historique central suit le compte, même sur un autre navigateur/appareil.
+    syncServerHistory();
 
     // Chaque nouvelle ouverture démarre sur une page vierge.
     // Les conversations précédentes restent disponibles dans l'historique.
@@ -477,7 +483,7 @@ function newConversation() {
 
         elements.messageInput.value = "";
         elements.messageInput.style.height = "auto";
-        elements.messageInput.focus();
+        // Ne pas ouvrir automatiquement le clavier lors d'une nouvelle page.
     }
 
     closeSidebar();
@@ -525,6 +531,50 @@ function initializeConversationHistory() {
     }
 
     renderConversationHistory();
+}
+
+
+async function syncServerHistory() {
+    try {
+        const response = await fetch("/web/history", {
+            method: "GET",
+            credentials: "same-origin",
+            headers: { "Accept": "application/json" }
+        });
+        if (response.status === 401) return;
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const data = await response.json();
+        const rows = Array.isArray(data.history) ? data.history : [];
+        const messages = rows
+            .filter(row => row && ["user", "assistant"].includes(row.role))
+            .map(row => ({ role: row.role, content: String(row.content || "") }))
+            .filter(row => row.content.trim());
+        if (!messages.length) return;
+
+        const account = document.body?.dataset.accountId || "account";
+        const remoteId = `server-history-${account}`;
+        const firstUser = messages.find(row => row.role === "user");
+        const remoteConversation = {
+            id: remoteId,
+            apiConversationId: null,
+            title: `Historique synchronisé · ${firstUser ? firstUser.content.slice(0, 34) : "Conversations"}`,
+            messages,
+            updatedAt: Date.now(),
+            serverBacked: true
+        };
+
+        const index = state.conversations.findIndex(item => item.id === remoteId);
+        if (index >= 0) state.conversations[index] = remoteConversation;
+        else state.conversations.unshift(remoteConversation);
+        state.conversations.sort((a, b) => b.updatedAt - a.updatedAt);
+        state.conversations = state.conversations.slice(0, STEM_CONFIG.maxConversations);
+        storageSet("conversations", JSON.stringify(state.conversations));
+        renderConversationHistory();
+    } catch (error) {
+        // Une indisponibilité temporaire du serveur ne doit jamais effacer l'historique local.
+        console.warn("SERVER HISTORY SYNC ERROR:", error);
+    }
 }
 
 
@@ -758,7 +808,7 @@ async function sendMessage(overrideMessage = null) {
 
     const timeout = window.setTimeout(
         () => controller.abort(),
-        STEM_CONFIG.requestTimeout
+        selectedFile ? STEM_CONFIG.fileRequestTimeout : STEM_CONFIG.requestTimeout
     );
 
     try {
@@ -857,21 +907,15 @@ async function sendMessage(overrideMessage = null) {
 
         console.error("STEM CHAT ERROR:", error);
 
-        if (error.name === "AbortError") {
+        const errorMessage = error.name === "AbortError"
+            ? (selectedFile
+                ? "L’analyse du fichier a dépassé le délai d’attente. Le fichier est conservé : tu peux réessayer. Vérifie également les journaux Render si le problème persiste."
+                : "La requête a expiré ou a été annulée.")
+            : (error.message || "Une erreur de connexion est survenue.");
 
-            showNotification(
-                "La requête a expiré ou a été annulée.",
-                "error"
-            );
-
-        } else {
-
-            showNotification(
-                error.message ||
-                "Une erreur de connexion est survenue.",
-                "error"
-            );
-        }
+        // Une erreur doit rester visible dans le fil, pas seulement dans une notification éphémère.
+        addMessage("assistant", `Je n’ai pas pu terminer cette demande. ${errorMessage}`);
+        showNotification(errorMessage, "error");
 
         setConnectionStatus(false);
 
@@ -1366,6 +1410,22 @@ async function toggleVoiceRecording() {
         return;
     }
 
+    // Mode dictée de secours pour les navigateurs sans MediaRecorder.
+    if (state.recognition && state.voiceActive && !state.mediaRecorder) {
+        const transcript = await finishVoiceSpeechRecognition();
+        state.voiceActive = false;
+        elements.voiceBtn?.classList.remove("recording");
+        elements.voiceBtn?.setAttribute("aria-label", "Enregistrer un message vocal");
+        elements.voiceBtn?.setAttribute("title", "Enregistrer un message vocal");
+        if (transcript) {
+            if (elements.messageInput) elements.messageInput.value = "";
+            await sendMessage(transcript);
+        } else {
+            showNotification("Aucune parole n'a été reconnue. Réessayez.", "error");
+        }
+        return;
+    }
+
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
         initializeSpeechRecognitionFallback();
         return;
@@ -1400,11 +1460,23 @@ async function toggleVoiceRecording() {
                 type: state.mediaRecorder?.mimeType || "audio/webm"
             });
             const discard = state.discardRecording;
+            const transcript = await finishVoiceSpeechRecognition();
             cleanupVoiceStream();
             state.discardRecording = false;
             if (discard) return;
+
+            // Priorité à la transcription : STEM reçoit du texte plutôt qu'un fichier audio.
+            if (transcript.trim()) {
+                if (elements.messageInput) elements.messageInput.value = "";
+                showNotification("Voix convertie en texte. Envoi à STEM…");
+                await sendMessage(transcript.trim());
+                return;
+            }
+
+            // Repli compatible : si la reconnaissance vocale du navigateur n'est pas
+            // disponible ou n'a rien reconnu, conserver l'envoi audio existant.
             if (!blob.size) {
-                showNotification("Aucun son n'a été enregistré.", "error");
+                showNotification("Aucune parole n'a été reconnue. Réessayez en parlant plus près du microphone.", "error");
                 return;
             }
             const extension = blob.type.includes("mp4") ? "m4a" : "webm";
@@ -1414,9 +1486,11 @@ async function toggleVoiceRecording() {
                 elements.messageInput.value = "Transcris cet enregistrement, résume son contenu et réponds aux éventuelles questions qu'il contient.";
             }
             renderAttachmentPreview();
+            showNotification("Transcription du navigateur indisponible : envoi de l'audio pour analyse.");
             await sendMessage();
         };
 
+        startVoiceSpeechRecognition();
         state.mediaRecorder.start(250);
         state.voiceActive = true;
         elements.voiceBtn?.classList.add("recording");
@@ -1435,50 +1509,81 @@ async function toggleVoiceRecording() {
     }
 }
 
-function initializeSpeechRecognitionFallback() {
+function startVoiceSpeechRecognition() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-        showNotification("L'enregistrement vocal n'est pas pris en charge par ce navigateur.", "error");
-        return;
-    }
-    if (!state.recognition) {
-        state.recognition = new SpeechRecognition();
-        state.recognition.lang = elements.languageSelect?.value || "fr-FR";
-        state.recognition.continuous = true;
-        state.recognition.interimResults = true;
-        state.recognition.onresult = event => {
-            let finalText = "";
+    state.voiceTranscript = "";
+    state.voiceInterim = "";
+    state.voiceRecognitionFailed = false;
+    if (!SpeechRecognition) return false;
+
+    try {
+        const recognition = new SpeechRecognition();
+        recognition.lang = elements.languageSelect?.value || "fr-FR";
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
+        recognition.onresult = event => {
+            let interim = "";
             for (let i = event.resultIndex; i < event.results.length; i++) {
-                if (event.results[i].isFinal) finalText += event.results[i][0].transcript + " ";
+                const result = event.results[i];
+                const text = result?.[0]?.transcript || "";
+                if (result.isFinal && text.trim()) state.voiceTranscript += `${text.trim()} `;
+                else if (!result.isFinal) interim += text;
             }
-            if (finalText && elements.messageInput) {
-                elements.messageInput.value = `${elements.messageInput.value} ${finalText}`.trim();
+            state.voiceInterim = interim;
+            if (elements.messageInput) {
+                elements.messageInput.value = `${state.voiceTranscript}${state.voiceInterim}`.trim();
                 autoResizeTextarea();
             }
         };
-        state.recognition.onerror = event => {
-            if (event.error !== "aborted") showNotification("Erreur de reconnaissance vocale.", "error");
-        };
-        state.recognition.onend = () => {
-            const shouldSend = state.voiceActive;
-            state.voiceActive = false;
-            elements.voiceBtn?.classList.remove("recording");
-            if (shouldSend && elements.messageInput?.value.trim()) {
-                sendMessage();
+        recognition.onerror = event => {
+            if (event.error !== "aborted" && event.error !== "no-speech") {
+                state.voiceRecognitionFailed = true;
+                console.warn("VOICE TRANSCRIPTION ERROR:", event.error);
             }
         };
-    }
-    try {
-        if (state.voiceActive) {
-            state.recognition.stop();
-        } else {
-            state.recognition.start();
-            state.voiceActive = true;
-            elements.voiceBtn?.classList.add("recording");
-        }
+        recognition.onend = () => { state.voiceRecognitionEnded = true; };
+        state.recognition = recognition;
+        state.voiceRecognitionEnded = false;
+        recognition.start();
+        return true;
     } catch (error) {
-        console.warn("SPEECH RECOGNITION ERROR:", error);
+        state.voiceRecognitionFailed = true;
+        state.recognition = null;
+        console.warn("VOICE TRANSCRIPTION START ERROR:", error);
+        return false;
     }
+}
+
+async function finishVoiceSpeechRecognition() {
+    const recognition = state.recognition;
+    if (recognition) {
+        try { recognition.stop(); } catch (error) {
+            console.warn("VOICE TRANSCRIPTION STOP ERROR:", error);
+        }
+        // L'API Web Speech peut livrer son dernier résultat juste après stop().
+        const startedAt = Date.now();
+        while (!state.voiceRecognitionEnded && Date.now() - startedAt < 1800) {
+            await new Promise(resolve => window.setTimeout(resolve, 50));
+        }
+    }
+    const transcript = String(state.voiceTranscript || "").trim();
+    state.recognition = null;
+    state.voiceInterim = "";
+    return transcript;
+}
+
+function initializeSpeechRecognitionFallback() {
+    const supported = startVoiceSpeechRecognition();
+    if (!supported) {
+        showNotification("La reconnaissance vocale n'est pas disponible dans ce navigateur. Essayez Chrome à jour.", "error");
+        return;
+    }
+    state.voiceActive = true;
+    elements.voiceBtn?.classList.add("recording");
+    elements.voiceBtn?.setAttribute("aria-label", "Arrêter la dictée vocale");
+    elements.voiceBtn?.setAttribute("title", "Arrêter la dictée vocale");
+    showNotification("Parlez : votre voix sera convertie en texte.");
 }
 
 function cleanupVoiceStream() {
@@ -1487,6 +1592,8 @@ function cleanupVoiceStream() {
     state.voiceStream = null;
     state.mediaRecorder = null;
     state.audioChunks = [];
+    elements.voiceTranscript = "";
+    state.voiceInterim = "";
     elements.voiceBtn?.classList.remove("recording");
     elements.voiceBtn?.setAttribute("aria-label", "Enregistrer un message vocal");
     elements.voiceBtn?.setAttribute("title", "Enregistrer un message vocal");
@@ -1608,22 +1715,28 @@ function renderAttachmentPreview() {
    ========================================================== */
 
 function initializeKeyboard() {
+    const updateViewport = () => {
+        const viewport = window.visualViewport;
+        const height = viewport ? viewport.height : window.innerHeight;
+        document.documentElement.style.setProperty("--stem-viewport-height", `${Math.max(240, height)}px`);
+        document.documentElement.style.setProperty("--stem-keyboard-offset", `${Math.max(0, window.innerHeight - height - (viewport ? viewport.offsetTop : 0))}px`);
+    };
+    updateViewport();
+    window.addEventListener("resize", updateViewport, { passive: true });
+    window.visualViewport?.addEventListener("resize", updateViewport, { passive: true });
+    window.visualViewport?.addEventListener("scroll", updateViewport, { passive: true });
 
-    elements.messageInput?.addEventListener(
-        "keydown",
-        event => {
-
-            if (
-                event.key === "Enter" &&
-                !event.shiftKey
-            ) {
-
-                event.preventDefault();
-
-                sendMessage();
-            }
+    elements.messageInput?.addEventListener("focus", () => {
+        updateViewport();
+        // Le champ reste visible sans déplacer tout l'historique hors écran.
+        requestAnimationFrame(() => elements.messageInput?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+    });
+    elements.messageInput?.addEventListener("keydown", event => {
+        if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            sendMessage();
         }
-    );
+    });
 }
 
 
