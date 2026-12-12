@@ -51,3 +51,6 @@ pypdf
 python-docx
 openpyxl
 python-pptx
+
+# Génération des QR codes de vérification des certificats STEM Academy
+qrcode[pil]

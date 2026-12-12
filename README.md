@@ -1,9 +1,9 @@
 
-# STEM AI PLATFORM
+# STEM PLATFORM
 
 **Votre intelligence artificielle personnelle.**
 
-STEM AI est une plateforme d'intelligence artificielle développée par **MKZ ENTREPRISE**. Elle vise à proposer un assistant intelligent accessible depuis le Web et, progressivement, depuis plusieurs plateformes connectées à un backend central.
+STEM est une plateforme d'intelligence artificielle développée par **MKZ ENTREPRISE**. Elle vise à proposer un assistant intelligent accessible depuis le Web et, progressivement, depuis plusieurs plateformes connectées à un backend central.
 
 ---
 
@@ -42,7 +42,7 @@ STEM-IA-PLATFORM/
 ## 2. Composants principaux
 
 ### STEM BRAIN
-Cerveau central de STEM AI.
+Cerveau central de STEM.
 
 Responsabilités :
 - Traitement des demandes.
@@ -66,7 +66,7 @@ Responsabilités :
 - Paiements.
 - Sessions d'authentification.
 
-Version de référence : `2.4.0`
+Version de référence : `2.4.1`
 
 ### STEM API
 Interface centrale permettant aux applications de communiquer avec STEM BRAIN et STEM DATABASE.
@@ -81,7 +81,7 @@ Responsabilités :
 - Historique.
 - Administration.
 
-Version de référence : `1.7.0`
+Version de référence : `1.7.2`
 
 ### Web Platform
 Interface destinée aux utilisateurs.
@@ -267,10 +267,10 @@ La base PostgreSQL doit être correctement configurée si elle est utilisée en 
 | `/register` | Inscription |
 | `/logout` | Déconnexion |
 | `/platform` | Interface principale |
-| `/web/chat` | Communication Web avec STEM AI |
+| `/web/chat` | Communication Web avec STEM |
 | `/platform/info` | Informations de la plateforme |
 | `/discover` | Découverte, intégration à finaliser |
-| `/description` | Présentation de STEM AI |
+| `/description` | Présentation de STEM |
 
 ## 11. Routes API
 
@@ -337,10 +337,10 @@ Avant la mise en production :
 
 | Composant | Version |
 |---|---|
-| STEM BRAIN | 2.4.2 |
-| STEM DATABASE | 2.4.0 |
-| STEM API | 1.5.0 |
-| Web Platform / app.py | 0.7.1 |
+| STEM BRAIN | 2.5.4 |
+| STEM DATABASE | 2.4.1 |
+| STEM API | 1.7.2 |
+| Web Platform / app.py | 0.10.8 |
 | requirements.txt | 1.1.0 |
 | Frontend JavaScript | 2.1.1 |
 | Interface CSS | 3.1.0 |
@@ -356,17 +356,17 @@ Ces versions sont les références de travail et ne constituent pas une certific
 
 ## 15. Statut du projet
 
-**STEM AI est en développement.**
+**STEM est en développement.**
 
 L'objectif est de construire une plateforme IA indépendante, évolutive et accessible sur plusieurs canaux, reposant sur un cerveau central et une gestion unifiée des utilisateurs.
 
 ---
 
-**STEM AI PLATFORM**
+**STEM PLATFORM**
 
 Développé par **MKZ ENTREPRISE**.
 
-## STEM AI 0.8.0 — STEM Academy et interface conversationnelle
+## STEM 0.8.0 — STEM Academy et interface conversationnelle
 
 Cette mise à jour ajoute une première formation guidée « Les fondamentaux de
 l'intelligence artificielle » (3 leçons et une évaluation finale), un certificat
@@ -448,3 +448,74 @@ Dépendances ajoutées : `pypdf`, `python-docx`, `openpyxl` et `python-pptx`. Le
 - Le jeton API peut durer jusqu'à 30 jours. La variable `JWT_LIFETIME_SECONDS` accepte au maximum `2592000` secondes (30 jours).
 
 Après déploiement, chaque utilisateur devra se connecter une fois pour établir le nouveau cookie persistant. Une déconnexion volontaire, la révocation du jeton ou son expiration demandera une nouvelle connexion.
+
+
+## Version 0.10.8 — assistant multidisciplinaire
+
+- Le cerveau central adopte une consigne généraliste : STEM ne doit plus être
+  présenté ni orienté comme un assistant réservé à la programmation.
+- Domaines explicitement couverts : éducation, sciences, histoire, géographie,
+  technologie, entrepreneuriat, gestion, finance générale, langues, communication,
+  santé générale, droit général, administration, ingénierie, agriculture, arts,
+  carrière et vie quotidienne.
+- Les réponses à enjeu médical, juridique ou financier doivent rester prudentes,
+  distinguer l'information générale d'un avis professionnel et signaler les limites.
+- L'interface d'accueil présente STEM comme un assistant multidisciplinaire.
+
+### STEM Academy et statut des certificats
+
+La version de base contient une formation introductive à l'IA et un certificat
+imprimable après réussite du questionnaire. Dans cette version, la progression
+et le numéro du certificat restent enregistrés dans le navigateur de l'apprenant.
+Le certificat est une attestation interne locale : il n'est pas encore enregistré
+dans la base centrale et son authenticité ne peut pas encore être vérifiée
+publiquement par QR code ou depuis un autre appareil.
+
+La prochaine étape Academy doit ajouter :
+- un catalogue de formations par domaine et niveau ;
+- des évaluations et seuils de réussite propres à chaque formation ;
+- l'enregistrement central des certificats dans PostgreSQL/SQLite ;
+- un identifiant unique vérifiable et une page publique de vérification ;
+- un QR code pointant vers cette page ;
+- une distinction explicite entre attestation STEM et certification délivrée
+  avec un organisme partenaire.
+
+Aucune certification institutionnelle ou accréditation externe ne doit être
+revendiquée avant la conclusion et la vérification d'un partenariat réel.
+
+**Version de travail : 0.10.8 — évolution multidisciplinaire initiale.**
+
+
+### Registre central des attestations — version 0.10.8
+
+La réussite de la formation IA est maintenant enregistrée dans la base centrale
+de STEM API. Le serveur vérifie les réponses de l'évaluation, attribue une
+référence `STEM-AAAA-XXXXXXXXXXXX` et expose une route publique de vérification :
+`/certificates/verify/{reference}`. La page Web `/certificates/verify/{reference}`
+affiche les informations de validation. Un même compte ne reçoit qu'une seule
+référence par formation.
+
+Le certificat reste une **attestation interne de réussite STEM Academy**.
+La vérification prouve qu'il figure dans le registre STEM ; elle ne lui confère
+pas une reconnaissance universitaire, étatique ou professionnelle externe.
+Un QR code est généré pour chaque certificat et pointe vers sa page de vérification publique.
+
+
+### Déploiement 0.10.8 — deux services
+
+Cette mise à jour du registre de certificats nécessite que **la Web Platform et
+la STEM API centrale** exécutent toutes les deux le code 0.10.8/1.7.2 fourni
+dans cette archive :
+
+- Service Web : commande de démarrage `uvicorn app:app --host 0.0.0.0 --port $PORT`
+- Service API centrale : depuis la racine du projet,
+  `uvicorn backend.stem_api:app --host 0.0.0.0 --port $PORT`
+
+Le service API doit conserver ses variables `GEMINI_API_KEY`, `STEM_API_KEY`,
+`JWT_SECRET_KEY` et `DATABASE_URL`. Le service Web doit conserver `STEM_API_URL`,
+`STEM_API_KEY` et `SESSION_SECRET`. La table `academy_certificates` est créée
+automatiquement au démarrage de la base ; ne supprime pas la base de production.
+
+Si seul le service Web est mis à jour, l'émission et la vérification centrale
+des certificats ne fonctionneront pas tant que l'API centrale n'aura pas été
+mise à jour elle aussi.

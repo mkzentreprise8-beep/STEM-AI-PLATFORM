@@ -1,10 +1,10 @@
 
 # ==========================================================
 # STEM PLATFORM
-# VERSION 0.10.7
-# CENTRAL BRAIN 2.5.2
-# DATABASE 2.4.0
-# API 1.7.1
+# VERSION 0.10.8
+# CENTRAL BRAIN 2.5.4
+# DATABASE 2.4.1
+# API 1.7.2
 #
 # AUTHENTIFICATION WEB
 # LOGIN / REGISTER / LOGOUT
@@ -20,6 +20,8 @@ import logging
 import secrets
 import threading
 import time
+import re
+from io import BytesIO
 
 from pathlib import Path
 from typing import Optional
@@ -38,7 +40,8 @@ from fastapi import (
 
 from fastapi.responses import (
     HTMLResponse,
-    RedirectResponse
+    RedirectResponse,
+    StreamingResponse
 )
 
 from fastapi.staticfiles import StaticFiles
@@ -54,10 +57,10 @@ from pydantic import BaseModel, Field
 
 PLATFORM_NAME = "STEM PLATFORM"
 
-PLATFORM_VERSION = "0.10.7"
-BRAIN_VERSION = "2.5.2"
-DATABASE_VERSION = "2.4.0"
-API_VERSION = "1.7.1"
+PLATFORM_VERSION = "0.10.8"
+BRAIN_VERSION = "2.5.4"
+DATABASE_VERSION = "2.4.1"
+API_VERSION = "1.7.2"
 
 CREATOR_NAME = "MKZ ENTREPRISE"
 
@@ -1029,7 +1032,82 @@ async def web_analyze(
 
 
 # ==========================================================
-# 21. INFORMATIONS DE LA PLATEFORME
+# 21. STEM ACADEMY — CERTIFICATS
+# ==========================================================
+
+@app.post("/web/academy/certificates")
+async def web_issue_academy_certificate(
+    request: Request,
+    data: dict
+):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, result = await requete_stem_api(
+        "POST",
+        "/app/academy/certificates",
+        data,
+        token=session["token"]
+    )
+    if status >= 400:
+        detail = result.get("detail", "Émission du certificat impossible.") if isinstance(result, dict) else "Émission du certificat impossible."
+        raise HTTPException(status_code=status, detail=detail)
+    return result
+
+
+@app.get("/certificates/qr/{certificate_code}")
+async def academy_certificate_qr(request: Request, certificate_code: str):
+    if not re.fullmatch(r"STEM-[0-9]{4}-[A-F0-9]{12}", certificate_code or ""):
+        raise HTTPException(status_code=404, detail="Certificat introuvable.")
+    try:
+        import qrcode
+        verify_url = str(request.base_url).rstrip("/") + "/certificates/verify/" + certificate_code
+        image = qrcode.make(verify_url)
+        buffer = BytesIO()
+        image.save(buffer, format="PNG")
+        buffer.seek(0)
+        return StreamingResponse(buffer, media_type="image/png")
+    except ImportError:
+        raise HTTPException(status_code=503, detail="Génération du QR code indisponible.")
+
+
+@app.get("/certificates/verify/{certificate_code}", response_class=HTMLResponse)
+async def verify_academy_certificate(certificate_code: str):
+    if not re.fullmatch(r"STEM-[0-9]{4}-[A-F0-9]{12}", certificate_code or ""):
+        raise HTTPException(status_code=404, detail="Certificat introuvable.")
+    status, result = await requete_stem_api(
+        "GET",
+        f"/certificates/verify/{certificate_code}"
+    )
+    if status >= 400 or not isinstance(result, dict) or result.get("status") != "valid":
+        return HTMLResponse(
+            "<!doctype html><html lang='fr'><meta charset='utf-8'><title>Vérification STEM</title><body><h1>Certificat non valide</h1><p>Ce numéro n'a pas été retrouvé dans le registre STEM.</p></body></html>",
+            status_code=404
+        )
+    cert = result.get("certificate", {})
+    safe = lambda value: (str(value or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
+    issued = safe(cert.get("issued_at", ""))
+    page = (
+        "<!doctype html><html lang='fr'><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        "<title>Vérification du certificat STEM</title>"
+        "<body style='font-family:Arial,sans-serif;max-width:760px;margin:8vh auto;padding:24px;color:#222'>"
+        "<p style='letter-spacing:3px'>STEM ACADEMY</p><h1>Certificat authentique</h1>"
+        "<p>Ce certificat figure dans le registre officiel des attestations internes STEM Academy.</p>"
+        f"<h2>{safe(cert.get('learner_name'))}</h2>"
+        f"<p>Formation : <strong>{safe(cert.get('course_title'))}</strong></p>"
+        f"<p>Résultat : {safe(cert.get('score'))}/{safe(cert.get('max_score'))}</p>"
+        f"<p>Référence : <strong>{safe(cert.get('certificate_code'))}</strong></p>"
+        f"<p>Date d'émission : {issued}</p>"
+        "<p><strong>Émetteur : STEM — MKZ ENTREPRISE</strong></p>"
+        f"<p style='color:#666'>{safe(result.get('recognition'))}</p>"
+        "</body></html>"
+    )
+    return HTMLResponse(page)
+
+
+# ==========================================================
+# 22. INFORMATIONS DE LA PLATEFORME
 # ==========================================================
 
 @app.get("/platform/info")
