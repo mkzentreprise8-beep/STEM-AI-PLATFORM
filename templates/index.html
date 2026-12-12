@@ -9,16 +9,16 @@
 
     <meta
         name="description"
-        content="STEM AI — Smart Technology, Evolving Mind. L’intelligence qui évolue avec vous. Développé par MKZ ENTREPRISE."
+        content="STEM — Smart Technology, Evolving Mind. L’intelligence qui évolue avec vous. Développé par MKZ ENTREPRISE."
     >
 
     <meta name="author" content="MKZ ENTREPRISE">
 
-    <title>STEM AI — Smart Technology, Evolving Mind</title>
+    <title>STEM — Smart Technology, Evolving Mind</title>
 
     <link
         rel="stylesheet"
-        href="{{ url_for('static', path='css/style.css') }}"
+        href="{{ url_for('static', path='css/style.css') + '?v=0.10.7' }}"
     >
 </head>
 
@@ -32,8 +32,8 @@
 
         <div class="sidebar-header">
 
-            <a href="/platform" class="brand" aria-label="STEM AI - Accueil">
-                <span>STEM AI</span>
+            <a href="/platform" class="brand" aria-label="STEM - Accueil">
+                <span>STEM</span>
             </a>
 
             <button
@@ -151,7 +151,7 @@
                         {% if user and user.email %}
                             {{ user.email }}
                         {% else %}
-                            Compte STEM AI
+                            Compte STEM
                         {% endif %}
 
                     </span>
@@ -194,7 +194,7 @@
                 </button>
 
                 <span class="mobile-brand">
-                    STEM AI
+                    STEM
                 </span>
 
             </div>
@@ -205,7 +205,7 @@
 
                     <span class="online-dot"></span>
 
-                    STEM AI
+                    STEM
 
                 </span>
 
@@ -279,7 +279,7 @@
                         name="message"
                         rows="1"
                         maxlength="12000"
-                        placeholder="Message à STEM AI..."
+                        placeholder="Message à STEM..."
                         aria-label="Votre message"
                         autocomplete="off"
                         required
@@ -291,12 +291,8 @@
 
                     <div class="composer-tools">
 
-                        <button type="button" class="composer-tool speak-toggle" id="speakToggle" aria-pressed="false" title="Lire les réponses à voix haute" aria-label="Activer la lecture vocale">
-                            <span aria-hidden="true">🔊</span>
-                        </button>
-
-                        <button type="button" class="composer-tool audio-mode-button" id="audioModeBtn" title="Démarrer le mode vocal" aria-label="Démarrer une conversation vocale">
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v3m-4 0h8"/></svg>
+                        <button type="button" class="composer-tool audio-mode-button" id="audioModeBtn" title="Démarrer le mode Live" aria-label="Démarrer une conversation Live">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 6v12M12 3v18M16 6v12M20 10v4"/></svg>
                         </button>
 
                         <!-- PIÈCES JOINTES -->
@@ -315,7 +311,7 @@
                             type="file"
                             id="attachmentInput"
                             class="visually-hidden-input"
-                            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,text/plain,text/csv,audio/webm,audio/ogg,audio/mp4,audio/mpeg,audio/wav,audio/aac,audio/flac,video/mp4,video/webm,video/quicktime"
+                            accept="image/*,application/pdf,text/plain,text/markdown,application/json,text/csv,.docx,.xlsx,.pptx,audio/*,video/mp4,video/webm,video/quicktime"
                         >
                         <input
                             type="file"
@@ -371,7 +367,7 @@
             </div>
 
             <p class="composer-disclaimer">
-                STEM AI peut commettre des erreurs.
+                STEM peut commettre des erreurs.
                 Vérifiez les informations importantes.
             </p>
 
@@ -384,11 +380,11 @@
 <section class="settings-overlay" id="settingsOverlay" hidden aria-hidden="true">
     <div class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
         <div class="settings-header">
-            <div><h2 id="settingsTitle">Paramètres</h2><p>Personnalisez votre expérience STEM AI.</p></div>
+            <div><h2 id="settingsTitle">Paramètres</h2><p>Personnalisez votre expérience STEM.</p></div>
             <button type="button" id="closeSettingsBtn" class="settings-close" aria-label="Fermer">×</button>
         </div>
         <div class="settings-live-card">
-            <div><strong>Mode vocal en direct</strong><p>Discutez oralement avec STEM AI : écoute et réponse vocale.</p></div>
+            <div><strong>Mode vocal en direct</strong><p>Discutez oralement avec STEM : écoute et réponse vocale.</p></div>
             <button type="button" id="liveModeSettingsBtn" class="settings-live-button">Démarrer</button>
         </div>
         <label class="settings-field" for="conversationLanguage">Langue de conversation
@@ -400,7 +396,7 @@
                 <option value="ar-SA">العربية</option><option value="zh-CN">中文</option>
             </select>
         </label>
-        <label class="settings-field" for="personalitySelect">Personnalité de STEM AI
+        <label class="settings-field" for="personalitySelect">Personnalité de STEM
             <select id="personalitySelect">
                 <option value="balanced">Équilibrée</option>
                 <option value="friendly">Amicale et naturelle</option>
@@ -430,7 +426,7 @@
 <!-- JAVASCRIPT PRINCIPAL -->
 
 <script
-    src="{{ url_for('static', path='js/app.js') }}"
+    src="{{ url_for('static', path='js/app.js') + '?v=0.10.7' }}"
     defer
 ></script>
 
