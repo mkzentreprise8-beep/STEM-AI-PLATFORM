@@ -1017,6 +1017,23 @@ function addMessage(role, content, attachment = null, fileObject = null) {
     }
 
     message.appendChild(contentBox);
+    if (role === "assistant" && content) {
+        const feedback = document.createElement("div");
+        feedback.className = "message-feedback";
+        feedback.innerHTML = '<span>Cette réponse vous a-t-elle aidé ?</span><button type="button" data-rating="positive" aria-label="Réponse utile">Utile</button><button type="button" data-rating="negative" aria-label="Réponse non utile">À améliorer</button>';
+        feedback.querySelectorAll("button[data-rating]").forEach(button => button.addEventListener("click", async () => {
+            if (feedback.dataset.sent === "1") return;
+            button.disabled = true;
+            try {
+                const response = await fetch("/web/brain/feedback", {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify({rating:button.dataset.rating,category:"response_quality"})});
+                if (!response.ok) throw new Error("Retour non enregistré");
+                feedback.dataset.sent = "1";
+                feedback.querySelectorAll("button").forEach(b => {b.disabled = true; b.classList.toggle("selected", b === button);});
+                feedback.querySelector("span").textContent = "Merci pour votre retour.";
+            } catch (_) { button.disabled = false; showNotification("Votre retour n’a pas pu être enregistré.", "error"); }
+        }));
+        message.appendChild(feedback);
+    }
     container.appendChild(message);
     scrollChatToBottom();
 }
@@ -1090,111 +1107,50 @@ function setLoading(loading) {
 
 
 /* ==========================================================
-   STEM ACADEMY — FORMATION ET ATTESTATION
+   STEM ACADEMY — CATALOGUE MULTIDISCIPLINAIRE
    ========================================================== */
-
-const ACADEMY_COURSE = {
-    id: "ia-fondamentaux-01",
-    title: "Les fondamentaux de l'intelligence artificielle",
-    duration: "45 minutes",
-    lessons: [
-        {title:"Comprendre l'IA", body:"L'intelligence artificielle regroupe des méthodes informatiques capables d'effectuer des tâches qui demandent habituellement des capacités humaines : reconnaître des formes, comprendre du langage, classer des informations ou produire du contenu. Une IA n'est pas consciente : elle calcule des résultats à partir de données et de modèles."},
-        {title:"Comprendre l'IA générative", body:"Une IA générative produit du texte, des images, du code ou d'autres contenus à partir d'une consigne. Elle prédit des éléments plausibles selon son entraînement. Une réponse fluide n'est pas automatiquement vraie : il faut vérifier les faits importants."},
-        {title:"Bien utiliser l'IA", body:"Donnez un objectif clair, un contexte utile, des contraintes et le format attendu. Évitez de partager des mots de passe ou des données confidentielles. Vérifiez les sources, les calculs et les décisions sensibles. L'humain reste responsable de l'utilisation du résultat."}
-    ],
-    questions: [
-        {q:"Une IA générative sert principalement à…", a:["Produire du contenu à partir d'une consigne","Garantir que chaque information est vraie","Remplacer toute décision humaine"], correct:0},
-        {q:"Une réponse fluide d'une IA est…", a:["Toujours exacte","À vérifier lorsque l'enjeu est important","Une preuve de conscience"], correct:1},
-        {q:"Une bonne consigne doit idéalement contenir…", a:["Seulement un mot","Un objectif, du contexte et le format attendu","Un mot de passe"], correct:1}
-    ]
+const ACADEMY_COURSES={
+"ia-fondamentaux-01":{id:"ia-fondamentaux-01",category:"Intelligence artificielle",level:"Débutant",title:"Les fondamentaux de l'intelligence artificielle",duration:"45 minutes",lessons:[
+{title:"Comprendre l'IA",body:"L'intelligence artificielle regroupe des méthodes informatiques capables d'effectuer des tâches comme reconnaître des formes, comprendre du langage, classer des informations ou produire du contenu. Une IA n'est pas consciente : elle calcule des résultats à partir de données et de modèles."},
+{title:"Comprendre l'IA générative",body:"Une IA générative produit du texte, des images, du code ou d'autres contenus à partir d'une consigne. Une réponse fluide n'est pas automatiquement vraie : vérifiez les faits importants."},
+{title:"Bien utiliser l'IA",body:"Donnez un objectif clair, un contexte, des contraintes et le format attendu. Ne partagez pas de mots de passe ou de données confidentielles. Vérifiez les sources et les décisions sensibles."}],questions:[
+{q:"Une IA générative sert principalement à…",a:["Produire du contenu à partir d'une consigne","Garantir que chaque information est vraie","Remplacer toute décision humaine"],correct:0},
+{q:"Une réponse fluide d'une IA est…",a:["Toujours exacte","À vérifier lorsque l'enjeu est important","Une preuve de conscience"],correct:1},
+{q:"Une bonne consigne contient idéalement…",a:["Seulement un mot","Un objectif, du contexte et le format attendu","Un mot de passe"],correct:1}]},
+"culture-numerique-01":{id:"culture-numerique-01",category:"Compétences numériques",level:"Débutant",title:"Culture numérique et outils essentiels",duration:"35 minutes",lessons:[
+{title:"Comprendre les fichiers",body:"Un fichier contient des données. PDF sert souvent au partage d'un document final, DOCX à un document modifiable, XLSX à un classeur et PNG/JPG à une image. Choisissez un format adapté et vérifiez le destinataire avant le partage."},
+{title:"Naviguer sur Internet",body:"Un navigateur permet d'accéder aux sites web. Les résultats d'un moteur de recherche ne sont pas tous fiables. Vérifiez l'auteur, la date, les références et comparez plusieurs sources."},
+{title:"Organiser son travail",body:"Utilisez des noms de fichiers clairs, des dossiers cohérents et des sauvegardes régulières. La synchronisation cloud facilite l'accès, mais ne remplace pas toujours une copie indépendante."}],questions:[
+{q:"Quel format est couramment utilisé pour partager un document final ?",a:["EXE","PDF","MP3"],correct:1},
+{q:"Pour évaluer une information en ligne, il faut…",a:["Vérifier l'auteur, la date et les sources","Se fier au premier résultat","Partager sans lire"],correct:0},
+{q:"Une bonne pratique de sauvegarde consiste à…",a:["Tout garder sur un seul appareil","Supprimer les copies sans contrôle","Conserver des copies de secours"],correct:2}]},
+"python-debutant-01":{id:"python-debutant-01",category:"Programmation",level:"Débutant",title:"Premiers pas en Python",duration:"40 minutes",lessons:[
+{title:"Découvrir Python",body:"Python est un langage lisible utilisé pour automatiser des tâches, analyser des données, créer des applications et travailler avec l'intelligence artificielle. Un programme est une suite d'instructions exécutées par l'interpréteur."},
+{title:"Variables et types",body:"Une variable associe un nom à une valeur. Exemples : age = 20, nom = 'Amina', prix = 12.5. Les types courants sont int, float, str et bool."},
+{title:"Conditions et affichage",body:"print() affiche une information. Une condition if exécute un bloc selon un test. Exemple : if age >= 18: print('Majeur'). L'indentation délimite les blocs."}],questions:[
+{q:"Quelle fonction affiche un texte dans la console ?",a:["print()","input_text()","show()"],correct:0},
+{q:"Quel type représente une chaîne de caractères ?",a:["int","bool","str"],correct:2},
+{q:"Quel mot-clé introduit une condition en Python ?",a:["repeat","if","define"],correct:1}]},
+"cybersecurite-01":{id:"cybersecurite-01",category:"Cybersécurité",level:"Débutant",title:"Les bases de la cybersécurité",duration:"35 minutes",lessons:[
+{title:"Protéger ses comptes",body:"Utilisez un mot de passe long et unique pour chaque service, et activez l'authentification à deux facteurs. Un gestionnaire de mots de passe aide à éviter les réutilisations."},
+{title:"Reconnaître le phishing",body:"Le phishing cherche à vous pousser à révéler des informations ou ouvrir un contenu dangereux. Méfiez-vous des urgences inhabituelles et des demandes de codes. Vérifiez par un canal officiel."},
+{title:"Réagir à un incident",body:"Si un compte semble compromis, changez son mot de passe depuis un appareil sûr, révoquez les sessions inconnues et prévenez le service concerné."}],questions:[
+{q:"Quelle pratique protège mieux les comptes ?",a:["Réutiliser le même mot de passe","Partager son code","Mots de passe uniques et double authentification"],correct:2},
+{q:"Un message inattendu demande votre code. Que faire ?",a:["Répondre rapidement","Ne pas transmettre le code et vérifier par un canal officiel","Transférer le code"],correct:1},
+{q:"Après une compromission suspectée, il faut…",a:["Changer le mot de passe sur un appareil sûr et révoquer les sessions inconnues","Ignorer les alertes","Désactiver les protections"],correct:0}]}
 };
-
-function academyProgressKey(){ return `academy_${ACADEMY_COURSE.id}`; }
-function academyGetProgress(){
-    try{
-        const progress=JSON.parse(localStorage.getItem(accountStorageKey(academyProgressKey()))||"{}");
-        // Les anciens certificats locaux n'ont pas de référence serveur.
-        // L'apprenant repasse l'évaluation pour obtenir une référence vérifiable.
-        if(progress.completed && !/^STEM-\d{4}-[A-F0-9]{12}$/.test(progress.serial||"")){
-            progress.completed=false;
-            progress.lesson=3;
-            progress.legacyCertificate=true;
-            localStorage.setItem(accountStorageKey(academyProgressKey()),JSON.stringify(progress));
-        }
-        return progress;
-    }catch(_){return {};}
-}
-function academySaveProgress(value){ try{localStorage.setItem(accountStorageKey(academyProgressKey()),JSON.stringify(value));}catch(e){showNotification("Impossible d'enregistrer la progression sur cet appareil.","error");}}
-
-function openAcademy(){
-    closeSidebar();
-    const root=document.getElementById("academyRoot"); if(!root)return;
-    const progress=academyGetProgress();
-    root.innerHTML=`<div class="academy-backdrop" id="academyBackdrop"><section class="academy-panel" role="dialog" aria-modal="true" aria-labelledby="academyTitle"><header class="academy-header"><div><span class="academy-eyebrow">APPRENTISSAGE • STEM</span><h2 id="academyTitle">STEM Academy</h2><p>Apprenez, pratiquez et validez vos compétences.</p></div><button class="academy-close" id="academyClose" aria-label="Fermer">×</button></header><div class="academy-course"><div class="academy-course-mark">✦</div><div class="academy-course-main"><span class="academy-tag">FORMATION • DÉBUTANT</span><h3>${ACADEMY_COURSE.title}</h3><p>3 leçons · ${ACADEMY_COURSE.duration} · Évaluation finale</p><div class="academy-progress"><span style="width:${progress.completed?100:(progress.lesson||0)/3*100}%"></span></div><small>${progress.completed?"Formation validée":"Progression : "+(progress.lesson||0)+"/3 leçons"}</small></div></div><div id="academyContent"></div></section></div>`;
-    document.getElementById("academyClose").onclick=closeAcademy;
-    document.getElementById("academyBackdrop").addEventListener("click",e=>{if(e.target.id==="academyBackdrop")closeAcademy();});
-    renderAcademyContent();
-}
+let academyCurrentCourseId="ia-fondamentaux-01";
+function academyCourse(){return ACADEMY_COURSES[academyCurrentCourseId]||ACADEMY_COURSES["ia-fondamentaux-01"];}
+function academyProgressKey(){return `academy_${academyCurrentCourseId}`;}
+function academyGetProgress(){try{const p=JSON.parse(localStorage.getItem(accountStorageKey(academyProgressKey()))||"{}");if(p.completed&&!/^STEM-\d{4}-[A-F0-9]{12}$/.test(p.serial||"")){p.completed=false;p.lesson=3;p.legacyCertificate=true;localStorage.setItem(accountStorageKey(academyProgressKey()),JSON.stringify(p));}return p;}catch(_){return {};}}
+function academySaveProgress(v){try{localStorage.setItem(accountStorageKey(academyProgressKey()),JSON.stringify(v));}catch(e){showNotification("Impossible d'enregistrer la progression sur cet appareil.","error");}const lessons=Number(v.lesson||0);fetch("/web/academy/progress",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({course_id:academyCurrentCourseId,completed_lessons:lessons,status:v.completed?"completed":"in_progress",score:v.score??null,max_score:v.completed?3:null})}).catch(()=>{});}
+async function academySyncProgress(){try{const r=await fetch("/web/academy/progress",{credentials:"same-origin"});if(!r.ok)return;const d=await r.json();const certificates=new Map((d.certificates||[]).map(cert=>[cert.course_id,cert]));(d.progress||[]).forEach(row=>{const key=`academy_${row.course_id}`;const current=JSON.parse(localStorage.getItem(accountStorageKey(key))||"{}");const cert=certificates.get(row.course_id);const next={...current,lesson:Math.max(Number(current.lesson||0),Number(row.completed_lessons||0)),completed:row.status==="completed"||Boolean(current.completed),score:row.score??cert?.score??current.score};if(cert){next.completed=cert.status==="valid";next.serial=cert.certificate_code;next.name=cert.learner_name;next.date=cert.issued_at;next.verificationPath="/certificates/verify/"+cert.certificate_code;}localStorage.setItem(accountStorageKey(key),JSON.stringify(next));});(d.certificates||[]).forEach(cert=>{const key=`academy_${cert.course_id}`;const current=JSON.parse(localStorage.getItem(accountStorageKey(key))||"{}");localStorage.setItem(accountStorageKey(key),JSON.stringify({...current,lesson:3,completed:cert.status==="valid",score:cert.score,serial:cert.certificate_code,name:cert.learner_name,date:cert.issued_at,verificationPath:"/certificates/verify/"+cert.certificate_code}));});if(document.getElementById("academyContent"))renderAcademyCatalog();}catch(_){/* Mode hors ligne : conserver la progression locale. */}}
+function openAcademy(){closeSidebar();const root=document.getElementById("academyRoot");if(!root)return;root.innerHTML=`<div class="academy-backdrop" id="academyBackdrop"><section class="academy-panel" role="dialog" aria-modal="true" aria-labelledby="academyTitle"><header class="academy-header"><div><span class="academy-eyebrow">APPRENTISSAGE • STEM</span><h2 id="academyTitle">STEM Academy</h2><p>Des formations progressives dans plusieurs domaines.</p></div><button class="academy-close" id="academyClose" aria-label="Fermer">×</button></header><div id="academyContent"></div></section></div>`;document.getElementById("academyClose").onclick=closeAcademy;document.getElementById("academyBackdrop").addEventListener("click",e=>{if(e.target.id==="academyBackdrop")closeAcademy();});renderAcademyCatalog();academySyncProgress();}
 function closeAcademy(){document.getElementById("academyRoot")?.replaceChildren();}
-function renderAcademyContent(){
-    const host=document.getElementById("academyContent"); if(!host)return;
-    const p=academyGetProgress();
-    if((p.lesson||0)>=3 && !p.completed){startAcademyQuiz();return;}
-    if(p.completed){host.innerHTML=`<div class="academy-success"><div class="academy-success-icon">✓</div><h3>Formation validée</h3><p>Résultat : ${p.score}/${ACADEMY_COURSE.questions.length} bonnes réponses. Votre attestation est prête.</p><button class="academy-primary" id="certificateBtn">Voir mon certificat</button></div>`;document.getElementById("certificateBtn").onclick=printAcademyCertificate;return;}
-    const n=Math.min(p.lesson||0,2); const lesson=ACADEMY_COURSE.lessons[n];
-    if(n<3){host.innerHTML=`<div class="academy-lesson"><div class="academy-step">LEÇON ${n+1} / 3</div><h3>${lesson.title}</h3><p>${lesson.body}</p><button class="academy-primary" id="nextLesson">${n===2?"Passer à l'évaluation":"Leçon suivante"}<span>→</span></button></div>`;document.getElementById("nextLesson").onclick=()=>{if(n===2){academySaveProgress({lesson:3});startAcademyQuiz();}else{academySaveProgress({lesson:n+1});renderAcademyContent();}};return;}
-}
-function startAcademyQuiz(){
-    const host=document.getElementById("academyContent");if(!host)return;
-    const legacyNote=academyGetProgress().legacyCertificate?'<p class="academy-note">Pour obtenir une attestation inscrite au registre central STEM, veuillez repasser cette évaluation.</p>':'';
-    host.innerHTML=`<div class="academy-lesson">${legacyNote}<div class="academy-step">ÉVALUATION FINALE</div><h3>Vérifiez vos acquis</h3><form id="academyQuiz">${ACADEMY_COURSE.questions.map((q,i)=>`<fieldset class="academy-question"><legend>${i+1}. ${q.q}</legend>${q.a.map((a,j)=>`<label><input type="radio" name="q${i}" value="${j}" required> ${a}</label>`).join("")}</fieldset>`).join("")}<button class="academy-primary" type="submit">Valider mes réponses</button></form></div>`;
-    document.getElementById("academyQuiz").onsubmit=async e=>{
-        e.preventDefault();
-        let score=0;
-        ACADEMY_COURSE.questions.forEach((q,i)=>{
-            if(Number(new FormData(e.target).get(`q${i}`))===q.correct)score++;
-        });
-        if(score!==ACADEMY_COURSE.questions.length){
-            showNotification(`Résultat : ${score}/${ACADEMY_COURSE.questions.length}. Relisez les leçons et recommencez.`,"error");
-            return;
-        }
-        const submit=e.target.querySelector('button[type="submit"]');
-        if(submit){submit.disabled=true;submit.textContent="Enregistrement du certificat…";}
-        try{
-            const response=await fetch("/web/academy/certificates",{
-                method:"POST",
-                credentials:"same-origin",
-                headers:{"Content-Type":"application/json"},
-                body:JSON.stringify({
-                    course_id:ACADEMY_COURSE.id,
-                    answers:ACADEMY_COURSE.questions.map((q,i)=>Number(new FormData(e.target).get(`q${i}`)))
-                })
-            });
-            const data=await response.json();
-            if(!response.ok || data.status!=="issued" || !data.certificate){
-                throw new Error(data.detail||"Le registre STEM n'a pas confirmé le certificat.");
-            }
-            const cert=data.certificate;
-            academySaveProgress({
-                lesson:3,completed:true,score,
-                serial:cert.certificate_code,
-                name:cert.learner_name,
-                date:cert.issued_at,
-                verificationPath:data.verification_path
-            });
-            renderAcademyContent();
-        }catch(error){
-            if(submit){submit.disabled=false;submit.textContent="Valider mes réponses";}
-            showNotification(error.message||"Impossible d'enregistrer le certificat sur le serveur.","error");
-        }
-    };
-}
-function printAcademyCertificate(){
-    const p=academyGetProgress();if(!p.completed)return;
-    const w=window.open("","_blank");if(!w){showNotification("Autorisez les fenêtres pop-up pour imprimer le certificat.","error");return;}
-    const date=new Date(p.date).toLocaleDateString("fr-FR");
-    w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Certificat STEM Academy</title><style>*{box-sizing:border-box}body{margin:0;background:#f2f3f5;font-family:Georgia,serif;color:#172033}.sheet{width: min(1100px,94vw);min-height:760px;margin:35px auto;background:white;border:14px double #b28b45;padding:65px;text-align:center;position:relative}.brand{font:700 15px Arial;letter-spacing:5px;color:#8b6a2e}.eyebrow{margin-top:65px;letter-spacing:7px;color:#8b6a2e;font:13px Arial}.title{font-size:48px;margin:18px 0}.name{font-size:38px;font-style:italic;border-bottom:1px solid #b28b45;padding:15px}.course{font-size:22px;line-height:1.5;margin:30px auto;max-width:760px}.seal{margin:35px auto;border:2px solid #b28b45;border-radius:50%;width:112px;height:112px;display:grid;place-items:center;color:#8b6a2e;font: bold 13px Arial}.meta{font:12px Arial;color:#596273;margin-top:35px}.issuer{font:bold 16px Arial;letter-spacing:2px;margin-top:30px}@media print{body{background:white}.sheet{margin:0;width:100%;min-height:100vh;box-shadow:none}}</style></head><body><main class="sheet"><div class="brand">STEM ACADEMY</div><div class="eyebrow">CERTIFICAT DE RÉUSSITE</div><h1 class="title">Attestation de formation</h1><p>Ce certificat est décerné à</p><div class="name">${escapeCertificate(p.name)}</div><p class="course">Pour avoir suivi et réussi la formation<br><strong>${escapeCertificate(ACADEMY_COURSE.title)}</strong><br>avec un résultat de ${p.score}/3.</p><div class="seal">FORMATION<br>VALIDÉE</div><div class="issuer">MKZ ENTREPRISE</div><img src="${window.location.origin}/certificates/qr/${encodeURIComponent(p.serial)}" alt="QR code de vérification" style="width:116px;height:116px;object-fit:contain;margin:12px auto"><div class="meta">Délivré le ${date} · Référence ${escapeCertificate(p.serial)}<br>Vérification publique : ${escapeCertificate(new URL(p.verificationPath||("/certificates/verify/"+p.serial),window.location.origin).href)}</div></main><script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close();
-}
+function renderAcademyCatalog(){const host=document.getElementById("academyContent");if(!host)return;host.innerHTML=`<div class="academy-catalog">${Object.values(ACADEMY_COURSES).map(c=>{academyCurrentCourseId=c.id;const p=academyGetProgress(),pct=p.completed?100:Math.round((p.lesson||0)/3*100);return `<article class="academy-course"><div class="academy-course-mark">✦</div><div class="academy-course-main"><span class="academy-tag">${c.category.toUpperCase()} • ${c.level.toUpperCase()}</span><h3>${c.title}</h3><p>3 leçons · ${c.duration} · Évaluation finale</p><div class="academy-progress"><span style="width:${pct}%"></span></div><small>${p.completed?"Formation validée":`Progression : ${p.lesson||0}/3 leçons`}</small><br><button class="academy-primary" data-course="${c.id}">${p.completed?"Consulter le certificat":"Commencer / continuer"} →</button></div></article>`;}).join("")}</div>`;host.querySelectorAll("[data-course]").forEach(b=>b.addEventListener("click",()=>{academyCurrentCourseId=b.dataset.course;renderAcademyContent();}));}
+function renderAcademyContent(){const host=document.getElementById("academyContent");if(!host)return;const c=academyCourse(),p=academyGetProgress();if((p.lesson||0)>=3&&!p.completed){startAcademyQuiz();return;}if(p.completed){host.innerHTML=`<button class="academy-primary" id="academyBack">← Catalogue</button><div class="academy-success"><div class="academy-success-icon">✓</div><h3>Formation validée</h3><p>Résultat : ${p.score}/${c.questions.length} bonnes réponses. Votre attestation est prête.</p><button class="academy-primary" id="certificateBtn">Voir mon certificat</button></div>`;document.getElementById("academyBack").onclick=renderAcademyCatalog;document.getElementById("certificateBtn").onclick=printAcademyCertificate;return;}const n=Math.min(p.lesson||0,2),lesson=c.lessons[n];host.innerHTML=`<button class="academy-primary" id="academyBack">← Catalogue</button><div class="academy-lesson"><div class="academy-step">${c.category.toUpperCase()} · LEÇON ${n+1}/3</div><h3>${lesson.title}</h3><p>${lesson.body}</p><button class="academy-primary" id="nextLesson">${n===2?"Passer à l'évaluation":"Leçon suivante"} →</button></div>`;document.getElementById("academyBack").onclick=renderAcademyCatalog;document.getElementById("nextLesson").onclick=()=>{if(n===2){academySaveProgress({lesson:3});startAcademyQuiz();}else{academySaveProgress({lesson:n+1});renderAcademyContent();}};}
+function startAcademyQuiz(){const host=document.getElementById("academyContent");if(!host)return;const c=academyCourse(),note=academyGetProgress().legacyCertificate?'<p class="academy-note">Repassez cette évaluation pour inscrire votre attestation au registre central STEM.</p>':'';host.innerHTML=`<button class="academy-primary" id="academyBack">← Catalogue</button><div class="academy-lesson">${note}<div class="academy-step">ÉVALUATION FINALE</div><h3>${c.title}</h3><form id="academyQuiz">${c.questions.map((q,i)=>`<fieldset class="academy-question"><legend>${i+1}. ${q.q}</legend>${q.a.map((a,k)=>`<label><input type="radio" name="q${i}" value="${k}" required> ${a}</label>`).join("")}</fieldset>`).join("")}<button class="academy-primary" type="submit">Valider mes réponses</button></form></div>`;document.getElementById("academyBack").onclick=renderAcademyCatalog;document.getElementById("academyQuiz").onsubmit=async e=>{e.preventDefault();const answers=c.questions.map((q,i)=>Number(new FormData(e.target).get(`q${i}`))),score=c.questions.reduce((n,q,i)=>n+(answers[i]===q.correct?1:0),0);if(score!==c.questions.length){showNotification(`Résultat : ${score}/${c.questions.length}. Relisez les leçons et recommencez.`,"error");return;}const b=e.target.querySelector('button[type="submit"]');if(b){b.disabled=true;b.textContent="Enregistrement du certificat…";}try{const r=await fetch("/web/academy/certificates",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({course_id:c.id,answers})}),d=await r.json();if(!r.ok||d.status!=="issued"||!d.certificate)throw new Error(d.detail||"Le registre STEM n'a pas confirmé le certificat.");const cert=d.certificate;academySaveProgress({lesson:3,completed:true,score,serial:cert.certificate_code,name:cert.learner_name,date:cert.issued_at,verificationPath:d.verification_path});renderAcademyContent();}catch(err){if(b){b.disabled=false;b.textContent="Valider mes réponses";}showNotification(err.message||"Impossible d'enregistrer le certificat sur le serveur.","error");}};}
+function printAcademyCertificate(){const p=academyGetProgress(),c=academyCourse();if(!p.completed)return;const w=window.open("","_blank");if(!w){showNotification("Autorisez les fenêtres pop-up pour imprimer le certificat.","error");return;}const date=new Date(p.date).toLocaleDateString("fr-FR");w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Certificat STEM Academy</title><style>*{box-sizing:border-box}body{margin:0;background:#f2f3f5;font-family:Georgia,serif;color:#172033}.sheet{width:min(1100px,94vw);min-height:760px;margin:35px auto;background:white;border:14px double #b28b45;padding:65px;text-align:center}.brand{font:700 15px Arial;letter-spacing:5px;color:#8b6a2e}.eyebrow{margin-top:65px;letter-spacing:7px;color:#8b6a2e;font:13px Arial}.title{font-size:48px;margin:18px 0}.name{font-size:38px;font-style:italic;border-bottom:1px solid #b28b45;padding:15px}.course{font-size:22px;line-height:1.5;margin:30px auto;max-width:760px}.seal{margin:35px auto;border:2px solid #b28b45;border-radius:50%;width:112px;height:112px;display:grid;place-items:center;color:#8b6a2e;font:bold 13px Arial}.meta{font:12px Arial;color:#596273;margin-top:35px}.issuer{font:bold 16px Arial;letter-spacing:2px;margin-top:30px}@media print{body{background:white}.sheet{margin:0;width:100%;min-height:100vh}}</style></head><body><main class="sheet"><div class="brand">STEM ACADEMY</div><div class="eyebrow">CERTIFICAT DE RÉUSSITE</div><h1 class="title">Attestation de formation</h1><p>Ce certificat est décerné à</p><div class="name">${escapeCertificate(p.name)}</div><p class="course">Pour avoir suivi et réussi la formation<br><strong>${escapeCertificate(c.title)}</strong><br>avec un résultat de ${p.score}/${c.questions.length}.</p><div class="seal">FORMATION<br>VALIDÉE</div><div class="issuer">MKZ ENTREPRISE</div><img src="${window.location.origin}/certificates/qr/${encodeURIComponent(p.serial)}" alt="QR code de vérification" style="width:116px;height:116px;object-fit:contain;margin:12px auto"><div class="meta">Délivré le ${date} · Référence ${escapeCertificate(p.serial)}<br>Vérification publique : ${escapeCertificate(new URL(p.verificationPath||("/certificates/verify/"+p.serial),window.location.origin).href)}</div></main><script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close();}
 function escapeCertificate(value){return String(value||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 
 /* ==========================================================
@@ -1215,18 +1171,62 @@ function initializeSettings() {
     updateSpeechRateLabel();
     elements.closeSettingsBtn?.addEventListener("click", closeSettings);
     elements.settingsOverlay?.addEventListener("click", event => { if (event.target === elements.settingsOverlay) closeSettings(); });
-    elements.saveSettingsBtn?.addEventListener("click", () => {
+    elements.saveSettingsBtn?.addEventListener("click", async () => {
         storageSet("conversation_language", elements.languageSelect?.value || "fr-FR");
         storageSet("personality", elements.personalitySelect?.value || "balanced");
         storageSet("speech_rate", String(Number(elements.speechRate?.value || 1)));
         if (state.recognition) state.recognition.lang = elements.languageSelect?.value || "fr-FR";
         if (state.liveRecognition) state.liveRecognition.lang = elements.languageSelect?.value || "fr-FR";
         updateSpeechRateLabel();
+        await saveLearningProfile();
         closeSettings();
         showNotification("Paramètres enregistrés.");
     });
     elements.speechRate?.addEventListener("input", updateSpeechRateLabel);
     initializeSubscriptionSettings();
+    loadLearningProfile();
+    document.getElementById("deleteLearningProfile")?.addEventListener("click", deleteLearningProfile);
+}
+
+async function loadLearningProfile() {
+    try {
+        const response = await fetch("/web/learning/profile", {credentials:"same-origin"});
+        if (!response.ok) return;
+        const data = await response.json(), profile = data.profile || {};
+        const interests = document.getElementById("learningInterests");
+        const goals = document.getElementById("learningGoals");
+        const level = document.getElementById("learningLevel");
+        const consent = document.getElementById("learningPersonalization");
+        if (interests) interests.value = (profile.interests || []).join(", ");
+        if (goals) goals.value = (profile.learning_goals || []).join(", ");
+        if (level) level.value = profile.skill_level || "beginner";
+        if (consent) consent.checked = Boolean(profile.personalization_enabled);
+    } catch (_) { /* Profil facultatif : les paramètres locaux restent disponibles. */ }
+}
+
+async function saveLearningProfile() {
+    const interests = (document.getElementById("learningInterests")?.value || "").split(",").map(x=>x.trim()).filter(Boolean).slice(0,20);
+    const goals = (document.getElementById("learningGoals")?.value || "").split(",").map(x=>x.trim()).filter(Boolean).slice(0,10);
+    const payload = {interests, learning_goals:goals, skill_level:document.getElementById("learningLevel")?.value || "beginner", personalization_enabled:Boolean(document.getElementById("learningPersonalization")?.checked)};
+    const feedback = document.getElementById("learningProfileFeedback");
+    try {
+        const response = await fetch("/web/learning/profile", {method:"PUT", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Profil non enregistré.");
+        if (feedback) feedback.textContent = "Profil d’apprentissage enregistré.";
+    } catch (error) { if (feedback) feedback.textContent = error.message || "Profil non enregistré."; }
+}
+
+async function deleteLearningProfile() {
+    const feedback = document.getElementById("learningProfileFeedback");
+    try {
+        const response = await fetch("/web/learning/profile", {method:"DELETE", credentials:"same-origin"});
+        if (!response.ok) throw new Error("Suppression impossible.");
+        ["learningInterests","learningGoals"].forEach(id=>{const el=document.getElementById(id);if(el)el.value="";});
+        const level=document.getElementById("learningLevel");if(level)level.value="beginner";
+        const consent=document.getElementById("learningPersonalization");if(consent)consent.checked=false;
+        if(feedback)feedback.textContent="Votre profil d’apprentissage a été supprimé.";
+    } catch(error) {if(feedback)feedback.textContent=error.message;}
 }
 
 let subscriptionCache = null;
