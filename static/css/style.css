@@ -1424,3 +1424,9 @@ select:focus-visible {
 .subscription-notice{margin:12px 0;color:var(--muted);font-size:11px;line-height:1.55}
 .subscription-form-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}.subscription-form-actions button{text-align:center}.subscription-form-actions button:last-child{background:#e8e8e8;color:#171717;border-color:#e8e8e8}.subscription-feedback{min-height:18px;margin:9px 0 0;font-size:12px;color:#a9c0ff}.subscription-feedback.error{color:#ff9b9b}
 @media(max-width:520px){.settings-dialog{padding:17px}.subscription-form-actions button{flex:1}}
+
+/* STEM Academy multi-course catalogue */
+.academy-catalog{display:grid;gap:14px;margin-top:18px}.academy-catalog .academy-course{align-items:flex-start}.academy-catalog .academy-primary{margin-top:12px}.academy-course-main .academy-progress{max-width:420px}
+
+/* Phase 6 — retours de qualité et consentement du profil apprenant */
+.message-feedback{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:7px 0 0 2px;color:var(--muted);font-size:11px}.message-feedback button{border:1px solid var(--border);background:transparent;color:var(--muted);border-radius:7px;padding:5px 9px;font:inherit;cursor:pointer}.message-feedback button.selected{border-color:#6c9d83;color:#9bd6b3}.message-feedback button:disabled{cursor:default;opacity:.75}.learning-consent{display:flex;align-items:flex-start;gap:9px;margin:14px 0;color:var(--muted);font-size:12px;line-height:1.5}.learning-consent input{margin-top:2px;accent-color:#8aa9ff}.settings-subscription input[type=text]{width:100%;padding:11px;background:#303236;color:var(--text);border:1px solid var(--border);border-radius:10px;font:inherit}
