@@ -949,6 +949,12 @@ class AdminControlLoginRequest(BaseModel):
     whatsapp_id: str = Field(min_length=6, max_length=32)
 
 
+class AdminPaymentVerificationRequest(BaseModel):
+    """Validation manuelle uniquement après vérification hors plateforme."""
+    provider_transaction_id: str = Field(min_length=3, max_length=150)
+    confirmation: str = Field(min_length=10, max_length=40)
+
+
 class AppChatRequest(BaseModel):
 
     message: str = Field(
@@ -1000,6 +1006,9 @@ def auth_register(data: RegisterRequest):
         )
 
     db = obtenir_base()
+
+    if not db.obtenir_parametres_admin().get("registration_enabled", True):
+        raise HTTPException(status_code=403, detail="Les nouvelles inscriptions sont temporairement désactivées.")
 
     if db.get_user_by_email(email):
         raise HTTPException(
@@ -1130,6 +1139,40 @@ def auth_me(
 # ADMINISTRATION DES COMPTES — ACCÈS STRICTEMENT ADMIN
 # ==========================================================
 
+@app.get("/admin/app/payments")
+def admin_app_payments(tous: bool = True, user: dict = Depends(_require_app_admin)):
+    """Paiements consultables depuis le tableau de bord avec session admin JWT."""
+    paiements = (appeler_brain(["obtenir_tous_paiements"]) if tous
+                 else appeler_brain(["obtenir_paiements_en_attente"])) or []
+    return {"total": len(paiements), "payments": paiements}
+
+
+@app.post("/admin/app/payments/{reference}/validate")
+def admin_app_validate_payment(
+    reference: str,
+    payload: AdminPaymentVerificationRequest,
+    user: dict = Depends(_require_app_admin)
+):
+    """Activation manuelle après contrôle effectif du reçu chez l'opérateur."""
+    reference = str(reference or "").strip()
+    transaction_id = payload.provider_transaction_id.strip()
+    if not reference:
+        raise HTTPException(status_code=400, detail="Référence STEM obligatoire.")
+    if payload.confirmation.strip() != "PAIEMENT_VERIFIE":
+        raise HTTPException(status_code=400, detail="Confirmation explicite requise : PAIEMENT_VERIFIE.")
+    if not transaction_id:
+        raise HTTPException(status_code=400, detail="Identifiant de transaction opérateur obligatoire.")
+    result = appeler_brain(["valider_paiement"], reference, transaction_id, user["id"])
+    ok = bool(result and result[0])
+    obtenir_base().enregistrer_action_admin(
+        user["id"], "payment.manually_verified" if ok else "payment.manual_verification_failed",
+        "payment", reference,
+        {"provider_transaction_id": transaction_id, "result": str(result)[:500]}
+    )
+    logger.warning("ADMIN_PAYMENT_MANUAL_VERIFY actor=%s reference=%s success=%s", user["id"], reference, ok)
+    return {"status": "paid" if ok else "not_activated", "result": result}
+
+
 @app.post("/admin/control/login")
 async def admin_control_login(
     payload: AdminControlLoginRequest,
@@ -1177,6 +1220,98 @@ def admin_overview(user: dict = Depends(_require_app_admin)):
     return {"statistics": stats, "admin": {"id": user["id"], "email": user["email"]}}
 
 
+@app.get("/admin/history")
+def admin_history(limit: int = Query(default=100, ge=1, le=500), user: dict = Depends(_require_app_admin)):
+    rows = obtenir_base().obtenir_journal_admin(limit)
+    return {"total": len(rows), "events": rows}
+
+
+@app.get("/admin/intelligence/metrics")
+def admin_intelligence_metrics(user: dict = Depends(_require_app_admin)):
+    db = obtenir_base()
+    return {"metrics": db.obtenir_indicateurs_intelligence(),
+            "provider": os.getenv("STEM_AI_PROVIDER", "gemini"),
+            "model": os.getenv("STEM_GEMINI_MODEL", "non renseigne"),
+            "api_key_configured": bool(os.getenv("GEMINI_API_KEY", "").strip())}
+
+
+@app.get("/admin/platform/metrics")
+def admin_platform_metrics(user: dict = Depends(_require_app_admin)):
+    return obtenir_base().obtenir_indicateurs_plateforme()
+
+
+@app.get("/admin/vision/metrics")
+def admin_vision_metrics(user: dict = Depends(_require_app_admin)):
+    return obtenir_base().obtenir_indicateurs_multimedia()
+
+@app.get("/admin/settings")
+def admin_get_settings(user: dict = Depends(_require_app_admin)):
+    db = obtenir_base()
+    settings = db.obtenir_parametres_admin()
+    return {"settings": settings, "environment": {
+        "api_key_configured": bool(os.getenv("STEM_API_KEY", "").strip()),
+        "admin_key_configured": bool(os.getenv("STEM_ADMIN_KEY", "").strip()),
+        "database_configured": bool(os.getenv("DATABASE_URL", "").strip()),
+    }}
+
+
+@app.patch("/admin/settings")
+def admin_update_settings(data: Dict[str, Any] = Body(...), user: dict = Depends(_require_app_admin)):
+    allowed = {"registration_enabled"}
+    if not data or set(data.keys()) - allowed:
+        raise HTTPException(status_code=422, detail="Paramètre non autorisé.")
+    value = data.get("registration_enabled")
+    if not isinstance(value, bool):
+        raise HTTPException(status_code=422, detail="registration_enabled doit être un booléen.")
+    db = obtenir_base()
+    previous = db.obtenir_parametres_admin().get("registration_enabled", True)
+    db.definir_parametre_admin("registration_enabled", value, user["id"])
+    db.enregistrer_action_admin(user["id"], "settings.registration_updated", "setting", "registration_enabled",
+                                {"before": previous, "after": value})
+    return {"status": "updated", "settings": db.obtenir_parametres_admin()}
+
+
+@app.get("/admin/subscriptions")
+def admin_list_subscriptions(plan: str = Query(default="", max_length=16),
+                             limit: int = Query(default=100, ge=1, le=200),
+                             offset: int = Query(default=0, ge=0),
+                             user: dict = Depends(_require_app_admin)):
+    try:
+        return obtenir_base().administrer_liste_abonnements(plan, limit, offset)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.put("/admin/subscriptions/{user_id}")
+def admin_set_subscription(user_id: int, data: Dict[str, Any] = Body(...),
+                           admin: dict = Depends(_require_app_admin)):
+    db = obtenir_base()
+    target = db.get_user_by_id(user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
+    plan = str(data.get("plan", "")).upper()
+    if plan not in ("FREE", "PLUS", "PREMIUM", "PRO"):
+        raise HTTPException(status_code=422, detail="Formule invalide.")
+    currency = str(data.get("currency", "USD")).upper()
+    if currency not in ("USD", "CDF", "EUR"):
+        raise HTTPException(status_code=422, detail="Devise invalide.")
+    duration = data.get("duration_days", {"FREE": 0, "PLUS": 7, "PREMIUM": 30, "PRO": 30}[plan])
+    allowed = {"FREE": (0,), "PLUS": (7, 14), "PREMIUM": (30,), "PRO": (30,)}
+    if isinstance(duration, bool) or not isinstance(duration, int) or duration not in allowed[plan]:
+        raise HTTPException(status_code=422, detail="Durée non autorisée pour cette formule.")
+    previous = db.get_subscription(user_id) or {"plan": "FREE", "status": "active"}
+    try:
+        result = appeler_brain(["changer_abonnement"], user_id, plan, currency, duration)
+    except Exception:
+        logger.exception("Échec modification abonnement admin user=%s", user_id)
+        raise HTTPException(status_code=500, detail="La modification de l’abonnement a échoué.")
+    current = db.get_subscription(user_id) or {"plan": plan}
+    db.enregistrer_action_admin(admin["id"], "subscription.updated", "user", user_id,
+        {"before": {"plan": previous.get("plan", "FREE"), "status": previous.get("status")},
+         "after": {"plan": plan, "currency": currency, "duration_days": duration}})
+    return {"status": "updated", "user_id": user_id, "subscription": current, "result": result}
+
+
 @app.get("/admin/users")
 def admin_users(q: str = Query(default="", max_length=120), user: dict = Depends(_require_app_admin)):
     rows = obtenir_base().administrer_liste_utilisateurs(q)
@@ -1205,6 +1340,12 @@ def admin_update_user(user_id: int, data: Dict[str, Any] = Body(...), admin: dic
                           str(data.get("currency", "USD")).upper(), data.get("duration_days"))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    audit_details = {"fields": sorted(data.keys())}
+    if "plan" in data:
+        audit_details["subscription"] = {"plan": str(data.get("plan")).upper(),
+            "currency": str(data.get("currency", "USD")).upper(),
+            "duration_days": data.get("duration_days")}
+    db.enregistrer_action_admin(admin["id"], "user.updated", "user", user_id, audit_details)
     logger.warning("ADMIN_ACTION actor=%s target=%s fields=%s", admin["id"], user_id, sorted(data.keys()))
     return {"status": "updated", "user": db.get_user_by_id(user_id)}
 
@@ -1221,6 +1362,7 @@ def admin_reset_password(user_id: int, data: Dict[str, Any] = Body(...), admin: 
     if target.get("role") == "admin":
         raise HTTPException(status_code=403, detail="Réinitialisation d'un autre administrateur interdite.")
     db.administrer_definir_mot_de_passe(user_id, _hash_password(password))
+    db.enregistrer_action_admin(admin["id"], "user.password_reset", "user", user_id)
     logger.warning("ADMIN_PASSWORD_RESET actor=%s target=%s", admin["id"], user_id)
     return {"status": "password_reset_sessions_revoked"}
 
@@ -1231,6 +1373,7 @@ def admin_revoke_sessions(user_id: int, admin: dict = Depends(_require_app_admin
     if not db.get_user_by_id(user_id):
         raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
     db.revoke_all_auth_sessions(user_id)
+    db.enregistrer_action_admin(admin["id"], "user.sessions_revoked", "user", user_id)
     logger.warning("ADMIN_REVOKE_SESSIONS actor=%s target=%s", admin["id"], user_id)
     return {"status": "sessions_revoked"}
 
@@ -1287,6 +1430,19 @@ def app_chat(
         )
 
 
+def _multimodal_kind(mime_type: str) -> str:
+    mime = str(mime_type or "").lower()
+    if mime.startswith("image/"):
+        return "image"
+    if mime.startswith("audio/"):
+        return "audio"
+    if mime.startswith("video/"):
+        return "video"
+    if mime in {"application/pdf", "text/plain", "text/markdown", "application/json", "text/csv"} or "officedocument" in mime:
+        return "document"
+    return "other"
+
+
 @app.post("/app/analyze")
 async def app_analyze(
     file: UploadFile = File(...),
@@ -1333,6 +1489,9 @@ async def app_analyze(
         raise HTTPException(status_code=422, detail="Le fichier est vide.")
     if len(contenu) > 15 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Le fichier dépasse la limite de 15 Mo.")
+    started_at = time.monotonic()
+    media_kind = _multimodal_kind(mime_type)
+    telemetry_recorded = False
     try:
         logger.info("Analyse multimédia reçue : type=%s taille=%s octets", mime_type, len(contenu))
         # Gemini utilise un appel synchrone : l'exécuter dans un thread évite
@@ -1346,11 +1505,36 @@ async def app_analyze(
             user["whatsapp_id"],
             user.get("display_name") or "Utilisateur"
         )
+        try:
+            obtenir_base().enregistrer_evenement_multimedia(
+                media_kind, mime_type, "completed", len(contenu),
+                int((time.monotonic() - started_at) * 1000)
+            )
+            telemetry_recorded = True
+        except Exception:
+            # La télémétrie ne doit jamais interrompre une analyse réussie.
+            logger.exception("Échec d'enregistrement de la télémétrie multimédia terminée.")
         logger.info("Analyse multimédia terminée : type=%s", mime_type)
         return {"service": "STEM", "response": str(answer), "user": _public_user(user)}
     except HTTPException:
+        if not telemetry_recorded:
+            try:
+                obtenir_base().enregistrer_evenement_multimedia(
+                    media_kind, mime_type, "failed", len(contenu),
+                    int((time.monotonic() - started_at) * 1000)
+                )
+            except Exception:
+                logger.exception("Impossible d'enregistrer la télémétrie multimédia.")
         raise
     except Exception:
+        if not telemetry_recorded:
+            try:
+                obtenir_base().enregistrer_evenement_multimedia(
+                    media_kind, mime_type, "failed", len(contenu),
+                    int((time.monotonic() - started_at) * 1000)
+                )
+            except Exception:
+                logger.exception("Impossible d'enregistrer la télémétrie multimédia.")
         logger.exception("Erreur /app/analyze (type=%s).", mime_type)
         raise HTTPException(status_code=500, detail="Erreur interne pendant l'analyse du fichier.")
     finally:
@@ -1366,15 +1550,15 @@ def academy_issue_certificate(
     # Le serveur contrôle le catalogue et le seuil : le navigateur ne peut
     # pas choisir librement un intitulé ni déclarer une réussite arbitraire.
     courses = {
-        "ia-fondamentaux-01": {
-            "title": "Les fondamentaux de l'intelligence artificielle",
-            "max_score": 3
-        }
+        "ia-fondamentaux-01": {"title": "Les fondamentaux de l'intelligence artificielle", "correct_answers": [0, 1, 1]},
+        "culture-numerique-01": {"title": "Culture numérique et outils essentiels", "correct_answers": [1, 0, 2]},
+        "python-debutant-01": {"title": "Premiers pas en Python", "correct_answers": [0, 2, 1]},
+        "cybersecurite-01": {"title": "Les bases de la cybersécurité", "correct_answers": [2, 1, 0]}
     }
     course = courses.get(course_id)
     if not course:
         raise HTTPException(status_code=400, detail="Formation inconnue.")
-    correct_answers = [0, 1, 1]
+    correct_answers = course["correct_answers"]
     answers = data.get("answers")
     if not isinstance(answers, list) or len(answers) != len(correct_answers):
         raise HTTPException(status_code=400, detail="Réponses d'évaluation incomplètes.")
@@ -1386,7 +1570,9 @@ def academy_issue_certificate(
         answer == correct
         for answer, correct in zip(normalized_answers, correct_answers)
     )
-    if score != course["max_score"]:
+    if any(answer < 0 or answer > 2 for answer in normalized_answers):
+        raise HTTPException(status_code=400, detail="Réponse d'évaluation hors limites.")
+    if score != len(correct_answers):
         raise HTTPException(
             status_code=403,
             detail="L'évaluation finale n'a pas été réussie."
@@ -1398,11 +1584,16 @@ def academy_issue_certificate(
         certificate = db.create_academy_certificate(
             user["id"], code, course_id, course["title"],
             user.get("display_name") or "Apprenant",
-            score, course["max_score"]
+            score, len(correct_answers)
         )
     except Exception:
         logger.exception("Échec d'enregistrement du certificat Academy.")
         raise HTTPException(status_code=500, detail="Enregistrement du certificat impossible.")
+
+    db.save_academy_progress(
+        user["id"], course_id, 3, status="completed",
+        score=score, max_score=len(correct_answers)
+    )
 
     return {
         "status": "issued",
@@ -1557,6 +1748,91 @@ def app_clear_history(
     return supprimer_historique_interne(
         user["id"]
     )
+
+
+# ==========================================================
+# STEM INTELLIGENCE EVOLUTION — APPRENTISSAGE ET FEEDBACK
+# ==========================================================
+
+ACADEMY_COURSE_IDS = {
+    "ia-fondamentaux-01", "culture-numerique-01",
+    "python-debutant-01", "cybersecurite-01"
+}
+
+
+@app.get("/app/academy/progress")
+def app_academy_progress(user: dict = Depends(_require_app_user)):
+    db = obtenir_base()
+    return {"progress": db.get_academy_progress(user["id"]),
+            "certificates": db.get_user_academy_certificates(user["id"])}
+
+
+@app.post("/app/academy/progress")
+def app_save_academy_progress(data: Dict[str, Any] = Body(...),
+                              user: dict = Depends(_require_app_user)):
+    course_id = str(data.get("course_id", "")).strip()
+    if course_id not in ACADEMY_COURSE_IDS:
+        raise HTTPException(status_code=400, detail="Formation inconnue.")
+    try:
+        lessons = int(data.get("completed_lessons", 0))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Progression invalide.")
+    if lessons < 0 or lessons > 3:
+        raise HTTPException(status_code=422, detail="Progression hors limites.")
+    result = obtenir_base().save_academy_progress(user["id"], course_id, lessons)
+    return {"status": "saved", "progress": result}
+
+
+@app.get("/app/learning/profile")
+def app_learning_profile(user: dict = Depends(_require_app_user)):
+    return {"profile": obtenir_base().get_learning_profile(user["id"])}
+
+
+@app.put("/app/learning/profile")
+def app_update_learning_profile(data: Dict[str, Any] = Body(...),
+                                user: dict = Depends(_require_app_user)):
+    allowed = {"interests", "skill_level", "learning_goals", "personalization_enabled"}
+    if set(data) - allowed:
+        raise HTTPException(status_code=422, detail="Champ de profil non autorisé.")
+    interests = data.get("interests", [])
+    goals = data.get("learning_goals", [])
+    level = str(data.get("skill_level", "beginner"))
+    enabled = data.get("personalization_enabled", False)
+    if not isinstance(interests, list) or len(interests) > 20 or any(not isinstance(x, str) or len(x) > 60 for x in interests):
+        raise HTTPException(status_code=422, detail="Centres d'intérêt invalides.")
+    if not isinstance(goals, list) or len(goals) > 10 or any(not isinstance(x, str) or len(x) > 160 for x in goals):
+        raise HTTPException(status_code=422, detail="Objectifs d'apprentissage invalides.")
+    if level not in ("beginner", "intermediate", "advanced", "professional"):
+        raise HTTPException(status_code=422, detail="Niveau invalide.")
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=422, detail="Le consentement doit être booléen.")
+    profile = obtenir_base().save_learning_profile(user["id"], interests, level, goals, enabled)
+    return {"status": "saved", "profile": profile}
+
+
+@app.delete("/app/learning/profile")
+def app_delete_learning_profile(user: dict = Depends(_require_app_user)):
+    obtenir_base().delete_learning_profile(user["id"])
+    return {"status": "deleted"}
+
+
+@app.post("/app/brain/feedback")
+def app_brain_feedback(data: Dict[str, Any] = Body(...),
+                       user: dict = Depends(_require_app_user)):
+    rating = str(data.get("rating", ""))
+    category = str(data.get("category", "general"))
+    comment = data.get("comment")
+    if rating not in ("positive", "negative"):
+        raise HTTPException(status_code=422, detail="Évaluation invalide.")
+    if comment is not None and (not isinstance(comment, str) or len(comment) > 500):
+        raise HTTPException(status_code=422, detail="Commentaire trop long ou invalide.")
+    obtenir_base().record_brain_feedback(user["id"], rating, category, comment)
+    return {"status": "recorded"}
+
+
+@app.get("/admin/intelligence/evolution")
+def admin_intelligence_evolution(user: dict = Depends(_require_app_admin)):
+    return {"metrics": obtenir_base().get_brain_evolution_metrics()}
 
 
 # ==========================================================
@@ -2701,36 +2977,19 @@ def liste_paiements(
 @app.post("/admin/payments/{reference}/validate")
 def valider_paiement_admin(
     reference: str,
-    api_key: str = Header(
-        default="",
-        alias="X-API-Key"
-    ),
-    admin_key: str = Header(
-        default="",
-        alias="X-Admin-Key"
-    )
+    payload: AdminPaymentVerificationRequest,
+    api_key: str = Header(default="", alias="X-API-Key"),
+    admin_key: str = Header(default="", alias="X-Admin-Key")
 ):
-
     verifier_cle_api(api_key)
     verifier_cle_admin(admin_key)
-
     reference = reference.strip()
-
     if not reference:
-        raise HTTPException(
-            status_code=400,
-            detail="Référence obligatoire."
-        )
-
-    resultat = appeler_brain(
-        ["valider_paiement"],
-        reference
-    )
-
-    return {
-        "status": "processed",
-        "result": resultat
-    }
+        raise HTTPException(status_code=400, detail="Référence obligatoire.")
+    if payload.confirmation.strip() != "PAIEMENT_VERIFIE":
+        raise HTTPException(status_code=400, detail="Confirmation explicite requise : PAIEMENT_VERIFIE.")
+    resultat = appeler_brain(["valider_paiement"], reference, payload.provider_transaction_id.strip(), None)
+    return {"status": "paid" if resultat and resultat[0] else "not_activated", "result": resultat}
 
 
 # ==========================================================

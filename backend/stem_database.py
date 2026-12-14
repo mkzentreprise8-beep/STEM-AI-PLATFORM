@@ -14,6 +14,7 @@
 # ==========================================================
 
 import os
+import json
 import sqlite3
 import threading
 
@@ -344,6 +345,9 @@ class StemDatabase:
                 created_at TEXT NOT NULL,
                 duration_days INTEGER DEFAULT 30,
                 plan TEXT NOT NULL DEFAULT 'UNKNOWN',
+                provider_transaction_id TEXT,
+                verified_at TEXT,
+                verified_by TEXT,
 
                 FOREIGN KEY(user_id)
                     REFERENCES users(id)
@@ -363,6 +367,82 @@ class StemDatabase:
                 FOREIGN KEY(user_id)
                     REFERENCES users(id)
                     ON DELETE CASCADE
+            )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS admin_audit_logs (
+                id {id_type},
+                actor_user_id {foreign_id},
+                action TEXT NOT NULL,
+                target_type TEXT,
+                target_id TEXT,
+                details TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(actor_user_id) REFERENCES users(id) ON DELETE SET NULL
+            )
+            """,
+
+            """
+            CREATE TABLE IF NOT EXISTS admin_settings (
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                updated_by INTEGER
+            )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS multimodal_events (
+                id {id_type},
+                media_kind TEXT NOT NULL,
+                mime_type TEXT NOT NULL,
+                status TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS academy_progress (
+                id {id_type},
+                user_id {foreign_id} NOT NULL,
+                course_id TEXT NOT NULL,
+                completed_lessons INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'in_progress',
+                score INTEGER,
+                max_score INTEGER,
+                started_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                completed_at TEXT,
+                FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+                UNIQUE(user_id, course_id)
+            )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS learning_profiles (
+                id {id_type},
+                user_id {foreign_id} NOT NULL UNIQUE,
+                interests TEXT NOT NULL DEFAULT '[]',
+                skill_level TEXT NOT NULL DEFAULT 'beginner',
+                learning_goals TEXT NOT NULL DEFAULT '[]',
+                personalization_enabled INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS brain_feedback (
+                id {id_type},
+                user_id {foreign_id} NOT NULL,
+                rating TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'general',
+                comment TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
             )
             """,
 
@@ -394,36 +474,18 @@ class StemDatabase:
             # --------------------------------------------------
 
             indexes = [
-
-                """
-                CREATE INDEX IF NOT EXISTS idx_messages_conversation
-                ON messages(conversation_id, id)
-                """,
-
-                """
-                CREATE INDEX IF NOT EXISTS idx_messages_owner
-                ON messages(conversation_id, user_id, id)
-                """,
-
-                """
-                CREATE INDEX IF NOT EXISTS idx_memories_user
-                ON memories(user_id)
-                """,
-
-                """
-                CREATE INDEX IF NOT EXISTS idx_payments_status
-                ON payments(status)
-                """,
-
-                """
-                CREATE INDEX IF NOT EXISTS idx_usage_date
-                ON usage(usage_date)
-                """,
-
-                """
-                CREATE INDEX IF NOT EXISTS idx_academy_certificates_code
-                ON academy_certificates(certificate_code)
-                """
+                "CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, id)",
+                "CREATE INDEX IF NOT EXISTS idx_messages_owner ON messages(conversation_id, user_id, id)",
+                "CREATE INDEX IF NOT EXISTS idx_memories_user ON memories(user_id)",
+                "CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status)",
+                "CREATE INDEX IF NOT EXISTS idx_usage_date ON usage(usage_date)",
+                "CREATE INDEX IF NOT EXISTS idx_academy_certificates_code ON academy_certificates(certificate_code)",
+                "CREATE INDEX IF NOT EXISTS idx_academy_progress_user ON academy_progress(user_id, updated_at)",
+                "CREATE INDEX IF NOT EXISTS idx_brain_feedback_created ON brain_feedback(created_at)",
+                "CREATE INDEX IF NOT EXISTS idx_brain_feedback_rating ON brain_feedback(rating)",
+                "CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_logs(created_at)",
+                "CREATE INDEX IF NOT EXISTS idx_multimodal_created ON multimodal_events(created_at)",
+                "CREATE INDEX IF NOT EXISTS idx_multimodal_kind_status ON multimodal_events(media_kind, status)"
             ]
 
             for sql in indexes:
@@ -445,6 +507,18 @@ class StemDatabase:
                     ALTER TABLE payments
                     ADD COLUMN IF NOT EXISTS duration_days
                     INTEGER DEFAULT 30
+                """)
+                self._execute("""
+                    ALTER TABLE payments
+                    ADD COLUMN IF NOT EXISTS provider_transaction_id TEXT
+                """)
+                self._execute("""
+                    ALTER TABLE payments
+                    ADD COLUMN IF NOT EXISTS verified_at TEXT
+                """)
+                self._execute("""
+                    ALTER TABLE payments
+                    ADD COLUMN IF NOT EXISTS verified_by TEXT
                 """)
 
                 self._execute("""
@@ -471,10 +545,11 @@ class StemDatabase:
 
                 migrations = {
                     "payments": {
-                        "plan": (
-                            "TEXT NOT NULL DEFAULT 'UNKNOWN'"
-                        ),
-                        "duration_days": "INTEGER DEFAULT 30"
+                        "plan": ("TEXT NOT NULL DEFAULT 'UNKNOWN'"),
+                        "duration_days": "INTEGER DEFAULT 30",
+                        "provider_transaction_id": "TEXT",
+                        "verified_at": "TEXT",
+                        "verified_by": "TEXT"
                     },
                     "subscriptions": {
                         "duration_days": "INTEGER DEFAULT 0"
@@ -502,6 +577,14 @@ class StemDatabase:
                                 f"ALTER TABLE {table} "
                                 f"ADD COLUMN {column} {definition}"
                             )
+
+            # Une transaction opérateur ne peut servir qu'à un seul paiement.
+            self._execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_provider_transaction
+                ON payments(provider_transaction_id)
+                WHERE provider_transaction_id IS NOT NULL
+                  AND provider_transaction_id <> ''
+            """)
 
             # --------------------------------------------------
             # INDEX AUTHENTIFICATION
@@ -1575,7 +1658,10 @@ class StemDatabase:
         return self._rows(rows)
 
     @synchronized
-    def valider_paiement(self, reference):
+    def valider_paiement(self, reference, provider_transaction_id=None, verified_by=None):
+        provider_transaction_id = str(provider_transaction_id or "").strip()
+        if len(provider_transaction_id) < 3 or len(provider_transaction_id) > 150:
+            return False, "Identifiant de transaction opérateur invalide."
 
         try:
 
@@ -1584,13 +1670,13 @@ class StemDatabase:
                 with self.conn.transaction():
 
                     return self._valider_paiement_transaction(
-                        reference
+                        reference, provider_transaction_id, verified_by
                     )
 
             self._execute("BEGIN IMMEDIATE")
 
             resultat = self._valider_paiement_transaction(
-                reference
+                reference, provider_transaction_id, verified_by
             )
 
             if resultat[0]:
@@ -1606,7 +1692,7 @@ class StemDatabase:
             self._rollback()
             raise
 
-    def _valider_paiement_transaction(self, reference):
+    def _valider_paiement_transaction(self, reference, provider_transaction_id, verified_by):
 
         if self.is_postgres:
 
@@ -1651,12 +1737,15 @@ class StemDatabase:
 
         resultat = self._execute("""
             UPDATE payments
-
-            SET status = 'paid'
-
+            SET status = 'paid',
+                provider_transaction_id = ?,
+                verified_at = ?,
+                verified_by = ?
             WHERE reference = ?
-            AND status = 'pending'
-        """, (reference,))
+              AND status = 'pending'
+              AND (provider_transaction_id IS NULL OR provider_transaction_id = '')
+        """, (provider_transaction_id, datetime.now().isoformat(),
+              str(verified_by) if verified_by is not None else "manual_admin_api", reference))
 
         if resultat.rowcount != 1:
             return False, "Paiement déjà traité."
@@ -1750,6 +1839,134 @@ class StemDatabase:
                 total_transactions["nombre"]
             )
         }
+
+    # ======================================================
+    # JOURNAL ADMINISTRATIF ET INDICATEURS
+    # ======================================================
+
+    @synchronized
+    def obtenir_parametres_admin(self):
+        rows = self._execute("SELECT setting_key, setting_value, updated_at, updated_by FROM admin_settings ORDER BY setting_key").fetchall()
+        values = {row["setting_key"]: row["setting_value"] for row in rows}
+        return {"registration_enabled": values.get("registration_enabled", "true").lower() == "true",
+                "updated_at": max([row["updated_at"] for row in rows], default=None)}
+
+    @synchronized
+    def definir_parametre_admin(self, key, value, actor_user_id):
+        self._execute("""INSERT INTO admin_settings (setting_key, setting_value, updated_at, updated_by)
+            VALUES (?, ?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET
+            setting_value=excluded.setting_value, updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
+            (str(key), str(value).lower(), self._now(), int(actor_user_id)))
+        self._commit()
+        return True
+
+    @synchronized
+    def administrer_liste_abonnements(self, plan=None, limit=100, offset=0):
+        limit = max(1, min(int(limit or 100), 200))
+        offset = max(0, int(offset or 0))
+        plan = str(plan or "").upper()
+        if plan and plan not in ("FREE", "PLUS", "PREMIUM", "PRO"):
+            raise ValueError("Filtre de formule invalide.")
+        rows = self._execute("""SELECT u.id, u.email, u.display_name, u.status AS user_status,
+            COALESCE(s.plan, 'FREE') AS plan, COALESCE(s.status, 'active') AS subscription_status,
+            s.currency, s.start_date, s.end_date, s.duration_days,
+            COALESCE(us.message_count, 0) AS messages_today
+            FROM users u LEFT JOIN subscriptions s ON s.user_id=u.id
+            LEFT JOIN usage us ON us.user_id=u.id AND us.usage_date=?
+            WHERE (?='' OR COALESCE(s.plan,'FREE')=?) ORDER BY u.id DESC LIMIT ? OFFSET ?""",
+            (date.today().isoformat(), plan, plan, limit, offset)).fetchall()
+        total = self._execute("SELECT COUNT(*) AS n FROM users u LEFT JOIN subscriptions s ON s.user_id=u.id WHERE (?='' OR COALESCE(s.plan,'FREE')=?)", (plan, plan)).fetchone()
+        return {"items": self._rows(rows), "total": int(total["n"] if total else 0), "limit": limit, "offset": offset}
+
+    @synchronized
+    def enregistrer_action_admin(self, actor_user_id, action, target_type=None, target_id=None, details=None):
+        import json
+        self._execute(
+            "INSERT INTO admin_audit_logs (actor_user_id, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (int(actor_user_id) if actor_user_id is not None else None, str(action)[:120],
+             str(target_type)[:80] if target_type else None, str(target_id)[:120] if target_id is not None else None,
+             json.dumps(details or {}, ensure_ascii=False, default=str)[:4000], self._now())
+        )
+        self._commit()
+        return True
+
+    @synchronized
+    def obtenir_journal_admin(self, limit=100):
+        limit=max(1,min(int(limit or 100),500))
+        rows=self._execute("""
+            SELECT l.id, l.actor_user_id, u.email AS actor_email, l.action,
+                   l.target_type, l.target_id, l.details, l.created_at
+            FROM admin_audit_logs l LEFT JOIN users u ON u.id=l.actor_user_id
+            ORDER BY l.id DESC LIMIT ?
+        """, (limit,)).fetchall()
+        return self._rows(rows)
+
+    @synchronized
+    def obtenir_indicateurs_intelligence(self):
+        row=self._execute("""
+            SELECT COUNT(*) AS total_messages,
+                   COALESCE(SUM(CASE WHEN role='user' THEN 1 ELSE 0 END),0) AS user_messages,
+                   COALESCE(SUM(CASE WHEN role='assistant' THEN 1 ELSE 0 END),0) AS assistant_messages,
+                   COUNT(DISTINCT user_id) AS users_with_messages
+            FROM messages
+        """).fetchone()
+        today=self._execute("SELECT COUNT(*) AS n FROM messages WHERE role='user' AND substr(created_at,1,10)=?", (date.today().isoformat(),)).fetchone()
+        week=self._execute("SELECT COUNT(*) AS n FROM messages WHERE role='user' AND created_at >= ?", ((datetime.now()-timedelta(days=7)).isoformat(),)).fetchone()
+        return {**(self._dict(row) or {}), 'user_messages_today': int((today['n'] if today else 0) or 0),
+                'user_messages_last_7_days': int((week['n'] if week else 0) or 0)}
+
+    @synchronized
+    def obtenir_indicateurs_plateforme(self):
+        payments=self._execute("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END),0) AS pending, COALESCE(SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END),0) AS paid FROM payments").fetchone()
+        conversations=self._execute("SELECT COUNT(*) AS total FROM conversations").fetchone()
+        sessions=self._execute("SELECT COUNT(*) AS total FROM auth_sessions WHERE revoked_at IS NULL").fetchone()
+        return {'payments': self._dict(payments) or {}, 'conversations': int((conversations['total'] if conversations else 0) or 0),
+                'active_sessions': int((sessions['total'] if sessions else 0) or 0)}
+
+
+    @synchronized
+    def enregistrer_evenement_multimedia(self, media_kind, mime_type, status, size_bytes=0, duration_ms=0):
+        """Enregistre uniquement des métadonnées techniques, jamais le contenu ou le nom du fichier."""
+        kinds = {"image", "document", "audio", "video", "other"}
+        states = {"completed", "failed"}
+        kind = str(media_kind or "other").lower()
+        state = str(status or "failed").lower()
+        if kind not in kinds:
+            kind = "other"
+        if state not in states:
+            state = "failed"
+        mime = str(mime_type or "application/octet-stream").lower()[:120]
+        size = max(0, min(int(size_bytes or 0), 15 * 1024 * 1024))
+        duration = max(0, min(int(duration_ms or 0), 900000))
+        self._execute(
+            "INSERT INTO multimodal_events (media_kind, mime_type, status, size_bytes, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (kind, mime, state, size, duration, self._now())
+        )
+        self._commit()
+        return True
+
+    @synchronized
+    def obtenir_indicateurs_multimedia(self):
+        totals = self._execute("""
+            SELECT COUNT(*) AS total,
+                   COALESCE(SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END),0) AS completed,
+                   COALESCE(SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END),0) AS failed,
+                   COALESCE(SUM(size_bytes),0) AS total_bytes,
+                   COALESCE(AVG(CASE WHEN status='completed' THEN duration_ms END),0) AS avg_duration_ms
+            FROM multimodal_events
+        """).fetchone()
+        today = self._execute("SELECT COUNT(*) AS n FROM multimodal_events WHERE substr(created_at,1,10)=?", (date.today().isoformat(),)).fetchone()
+        week = self._execute("SELECT COUNT(*) AS n FROM multimodal_events WHERE created_at >= ?", ((datetime.now()-timedelta(days=7)).isoformat(),)).fetchone()
+        by_kind = self._execute("""
+            SELECT media_kind, COUNT(*) AS total,
+                   COALESCE(SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END),0) AS completed,
+                   COALESCE(SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END),0) AS failed
+            FROM multimodal_events GROUP BY media_kind ORDER BY media_kind
+        """).fetchall()
+        return {**(self._dict(totals) or {}),
+                "today": int((today["n"] if today else 0) or 0),
+                "last_7_days": int((week["n"] if week else 0) or 0),
+                "by_kind": self._rows(by_kind)}
 
     # ======================================================
     # 14. ADMINISTRATION
@@ -2060,6 +2277,125 @@ class StemDatabase:
         return True
 
     # ======================================================
+    # 15. APPRENTISSAGE CENTRALISE ET RETOUR QUALITE DU CERVEAU
+    # ======================================================
+
+    @synchronized
+    def save_academy_progress(self, user_id, course_id, completed_lessons,
+                              status="in_progress", score=None, max_score=None):
+        user_id = self._validate_user_id(user_id)
+        course_id = str(course_id or "").strip()
+        completed_lessons = max(0, min(3, int(completed_lessons)))
+        if not course_id or len(course_id) > 100:
+            raise ValueError("Formation invalide.")
+        if status not in ("in_progress", "completed"):
+            raise ValueError("Statut de progression invalide.")
+        now = self._now()
+        existing = self._execute(
+            "SELECT started_at FROM academy_progress WHERE user_id = ? AND course_id = ?",
+            (user_id, course_id)
+        ).fetchone()
+        started_at = existing["started_at"] if existing else now
+        completed_at = now if status == "completed" else None
+        self._execute("""
+            INSERT INTO academy_progress
+            (user_id, course_id, completed_lessons, status, score, max_score,
+             started_at, updated_at, completed_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, course_id) DO UPDATE SET
+                completed_lessons = CASE WHEN academy_progress.completed_lessons > excluded.completed_lessons THEN academy_progress.completed_lessons ELSE excluded.completed_lessons END,
+                status = CASE WHEN academy_progress.status = 'completed' THEN 'completed' ELSE excluded.status END,
+                score = COALESCE(excluded.score, academy_progress.score),
+                max_score = COALESCE(excluded.max_score, academy_progress.max_score),
+                updated_at = excluded.updated_at,
+                completed_at = COALESCE(academy_progress.completed_at, excluded.completed_at)
+        """, (user_id, course_id, completed_lessons, status, score, max_score,
+              started_at, now, completed_at))
+        self._commit()
+        row = self._execute(
+            "SELECT course_id, completed_lessons, status, score, max_score, started_at, updated_at, completed_at "
+            "FROM academy_progress WHERE user_id = ? AND course_id = ?",
+            (user_id, course_id)
+        ).fetchone()
+        return self._dict(row)
+
+    @synchronized
+    def get_academy_progress(self, user_id):
+        user_id = self._validate_user_id(user_id)
+        rows = self._execute(
+            "SELECT course_id, completed_lessons, status, score, max_score, started_at, updated_at, completed_at "
+            "FROM academy_progress WHERE user_id = ? ORDER BY updated_at DESC",
+            (user_id,)
+        ).fetchall()
+        return self._rows(rows)
+
+    @synchronized
+    def get_learning_profile(self, user_id):
+        user_id = self._validate_user_id(user_id)
+        row = self._execute(
+            "SELECT interests, skill_level, learning_goals, personalization_enabled, updated_at "
+            "FROM learning_profiles WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        if not row:
+            return {"interests": [], "skill_level": "beginner", "learning_goals": [],
+                    "personalization_enabled": False, "updated_at": None}
+        data = self._dict(row)
+        try: data["interests"] = json.loads(data.get("interests") or "[]")
+        except Exception: data["interests"] = []
+        try: data["learning_goals"] = json.loads(data.get("learning_goals") or "[]")
+        except Exception: data["learning_goals"] = []
+        data["personalization_enabled"] = bool(data.get("personalization_enabled"))
+        return data
+
+    @synchronized
+    def save_learning_profile(self, user_id, interests, skill_level, learning_goals, enabled):
+        user_id = self._validate_user_id(user_id)
+        now = self._now()
+        self._execute("""
+            INSERT INTO learning_profiles
+            (user_id, interests, skill_level, learning_goals, personalization_enabled, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET interests=excluded.interests,
+                skill_level=excluded.skill_level, learning_goals=excluded.learning_goals,
+                personalization_enabled=excluded.personalization_enabled, updated_at=excluded.updated_at
+        """, (user_id, json.dumps(interests, ensure_ascii=False), skill_level,
+              json.dumps(learning_goals, ensure_ascii=False), 1 if enabled else 0, now))
+        self._commit()
+        return self.get_learning_profile(user_id)
+
+    @synchronized
+    def delete_learning_profile(self, user_id):
+        user_id = self._validate_user_id(user_id)
+        self._execute("DELETE FROM learning_profiles WHERE user_id = ?", (user_id,))
+        self._commit()
+        return True
+
+    @synchronized
+    def record_brain_feedback(self, user_id, rating, category="general", comment=None):
+        user_id = self._validate_user_id(user_id)
+        if rating not in ("positive", "negative"):
+            raise ValueError("Évaluation invalide.")
+        self._execute("""
+            INSERT INTO brain_feedback (user_id, rating, category, comment, created_at)
+            VALUES (?, ?, ?, ?, ?)
+        """, (user_id, rating, str(category)[:60], comment, self._now()))
+        self._commit()
+        return True
+
+    @synchronized
+    def get_brain_evolution_metrics(self):
+        total = self._execute("SELECT COUNT(*) AS n FROM brain_feedback").fetchone()["n"]
+        positive = self._execute("SELECT COUNT(*) AS n FROM brain_feedback WHERE rating = 'positive'").fetchone()["n"]
+        negative = self._execute("SELECT COUNT(*) AS n FROM brain_feedback WHERE rating = 'negative'").fetchone()["n"]
+        learners = self._execute("SELECT COUNT(DISTINCT user_id) AS n FROM academy_progress").fetchone()["n"]
+        courses = self._execute("SELECT COUNT(*) AS n FROM academy_progress WHERE status = 'completed'").fetchone()["n"]
+        profiles = self._execute("SELECT COUNT(*) AS n FROM learning_profiles WHERE personalization_enabled = 1").fetchone()["n"]
+        return {"feedback_total": int(total), "positive_feedback": int(positive),
+                "negative_feedback": int(negative), "academy_learners": int(learners),
+                "academy_completions": int(courses), "personalized_profiles": int(profiles),
+                "feedback_quality_rate": round((positive / total) * 100, 1) if total else None}
+
+    # ======================================================
     # 15. CERTIFICATS STEM ACADEMY
     # ======================================================
 
@@ -2093,6 +2429,16 @@ class StemDatabase:
             (str(certificate_code),)
         ).fetchone()
         return self._dict(row)
+
+    @synchronized
+    def get_user_academy_certificates(self, user_id):
+        user_id = self._validate_user_id(user_id)
+        rows = self._execute(
+            "SELECT certificate_code, course_id, course_title, learner_name, score, max_score, issued_at, status "
+            "FROM academy_certificates WHERE user_id = ? ORDER BY issued_at DESC",
+            (user_id,)
+        ).fetchall()
+        return self._rows(rows)
 
     @synchronized
     def get_academy_certificate(self, certificate_code):
