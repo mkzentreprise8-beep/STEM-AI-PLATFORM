@@ -635,3 +635,81 @@ Les demandes de paiement sont enregistrées en attente et nécessitent une valid
 - Les mots de passe ne sont jamais lisibles ni récupérables : seuls leurs hash PBKDF2 sont stockés. Une réinitialisation invalide les sessions actives.
 - Garder `STEM_ADMIN_EMAIL`, `JWT_SECRET_KEY`, `STEM_API_KEY` et `SESSION_SECRET` dans les variables d'environnement Render, jamais dans GitHub.
 - L'API d'administration exige un JWT valide dont le rôle `admin` est vérifié côté serveur.
+
+## Console administrateur — extension du tableau de bord 0.10.17
+
+La console `/admin` a été organisée autour des sections Vue d'ensemble,
+Utilisateurs, Abonnements, Paiements, Intelligence STEM, Vision ordinateur,
+Statistiques, Historique et Paramètres.
+
+Fonctions reliées aux API disponibles dans cette archive :
+- statistiques de comptes et répartition FREE / PLUS / PREMIUM / PRO ;
+- recherche, modification du nom et de l'adresse e-mail, suspension et
+  réactivation des comptes ;
+- changement de formule et durée autorisée ;
+- réinitialisation du mot de passe et révocation des sessions ;
+- consultation des paiements et transmission d'une validation des paiements
+  en attente depuis une session administrateur JWT.
+
+Limites explicites de cette version : les sections Intelligence STEM, Vision
+ordinateur et Historique administratif affichent leur indisponibilité, car
+aucune API d'administration dédiée à ces données n'est fournie par le backend
+0.10.17. Elles ne présentent donc pas de données simulées.
+
+Pour les paiements, la validation administrative déclenche le traitement
+existant du backend. Elle ne constitue pas une intégration automatique avec
+M-Pesa, Airtel Money, Orange Money ou Mastercard. Le résultat doit être
+contrôlé dans la plateforme après validation.
+
+## Complément STEM 0.10.17 — Administration Phase 1
+
+Cette évolution conserve la base 0.10.17 et ajoute :
+- Un journal administratif persistant dans PostgreSQL/SQLite pour les modifications de comptes, réinitialisations de mots de passe, révocations de sessions et demandes de validation de paiements effectuées après cette mise à jour.
+- Une consultation du journal depuis la console d'administration.
+- Des indicateurs réels d'activité du moteur basés sur les messages enregistrés (volumes aujourd'hui, sur 7 jours et cumul).
+- Des indicateurs de plateforme (conversations, sessions non révoquées et paiements par statut).
+- Une liste des abonnements existants avec formule, statut, devise, date d'expiration et consommation du jour.
+
+Limites conservées explicitement :
+- Les actions antérieures à l'installation du journal ne sont pas reconstituables.
+- La rubrique Vision ordinateur attend encore une télémétrie dédiée aux traitements multimodaux ; aucun volume d'analyse fictif n'est affiché.
+- Les paramètres de sécurité restent consultatifs : les secrets continuent d'être gérés dans les variables d'environnement Render.
+- Les indicateurs IA mesurent les messages enregistrés, pas la qualité des réponses, la latence ni le coût fournisseur.
+
+
+## Complément STEM 0.10.17 — Administration Phase 2
+
+- Ajout d’une télémétrie multimodale agrégée pour les images, documents, fichiers audio et vidéos.
+- Les événements stockent uniquement le type média, le type MIME, l’état technique, la taille, la durée et la date ; aucun nom de fichier, contenu de fichier, identifiant ou adresse e-mail utilisateur n’est ajouté à cette table.
+- Nouvel indicateur administrateur `/admin/vision/metrics`, relayé par `/web/admin/vision/metrics`.
+- Les statistiques démarrent à l’activation de cette version et ne reconstituent pas l’activité passée. Les réponses textuelles d’erreur produites normalement par le modèle peuvent rester comptées comme requêtes terminées.
+
+## STEM 0.10.17 — Administration Phase 3
+
+Cette phase ajoute une gestion plus complète et traçable des paramètres et des abonnements :
+
+- Paramètre administrateur persistant `registration_enabled` pour autoriser ou suspendre les nouvelles inscriptions. Les comptes existants ne sont pas bloqués.
+- Consultation de l'état de configuration (présence des clés API, clé admin et URL de base) sans exposer les valeurs secrètes.
+- Liste dédiée des abonnements avec filtre FREE/PLUS/PREMIUM/PRO et pagination côté API et interface.
+- Modification d'un abonnement depuis la page Abonnements, avec validation du plan, de la devise et de la durée.
+- Journalisation des modifications d'abonnement et du paramètre d'inscription.
+
+Les clés `STEM_ADMIN_KEY`, `STEM_API_KEY` et les autres secrets restent gérés exclusivement dans les variables d'environnement Render. L'intégration d'un prestataire de paiement réel n'est pas incluse dans cette phase. Les routes API nécessitent une session administrateur authentifiée.
+
+
+## Phase 5 — STEM Academy multidisciplinaire
+- Catalogue de quatre formations débutant : IA, culture numérique, Python et cybersécurité.
+- Progression locale indépendante par formation et reprise des leçons.
+- Évaluations vérifiées côté serveur avec clés de réponse non exposées au navigateur.
+- Certificats enregistrés dans le registre existant et vérifiables publiquement.
+- Les certificats restent des attestations internes STEM, sans prétention d accréditation externe.
+
+
+## STEM 0.10.17 — Phase 6 Intelligence Evolution
+
+- Progression STEM Academy centralisée par utilisateur dans SQLite/PostgreSQL.
+- Profil d'apprentissage facultatif (centres d'intérêt, niveau, objectifs) avec consentement explicite à la personnalisation.
+- Retour volontaire positif/négatif sur les réponses, stocké pour mesurer la qualité.
+- Indicateurs d'évolution visibles dans l'administration.
+- Les retours ne réentraînent pas automatiquement le modèle : ils constituent des données d'évaluation pour une amélioration contrôlée.
+- Les utilisateurs peuvent supprimer leur profil d'apprentissage ; les données de progression restent séparées.

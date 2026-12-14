@@ -905,6 +905,200 @@ async def web_admin_overview(request: Request):
     return data
 
 
+@app.get("/web/admin/history")
+async def web_admin_history(request: Request, limit: int = 100):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("GET", f"/admin/history?limit={max(1, min(limit, 500))}", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Journal indisponible."))
+    return data
+
+
+@app.get("/web/admin/intelligence/metrics")
+async def web_admin_intelligence_metrics(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("GET", "/admin/intelligence/metrics", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Indicateurs indisponibles."))
+    return data
+
+
+@app.get("/web/academy/progress")
+async def web_academy_progress(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("GET", "/app/academy/progress", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Progression indisponible."))
+    return data
+
+
+@app.post("/web/academy/progress")
+async def web_save_academy_progress(request: Request, data: dict):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, result = await requete_stem_api("POST", "/app/academy/progress", data, token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=result.get("detail", "Progression non enregistrée."))
+    return result
+
+
+@app.get("/web/learning/profile")
+async def web_learning_profile(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("GET", "/app/learning/profile", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Profil indisponible."))
+    return data
+
+
+@app.put("/web/learning/profile")
+async def web_update_learning_profile(request: Request, data: dict):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, result = await requete_stem_api("PUT", "/app/learning/profile", data, token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=result.get("detail", "Profil non enregistré."))
+    return result
+
+
+@app.delete("/web/learning/profile")
+async def web_delete_learning_profile(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, result = await requete_stem_api("DELETE", "/app/learning/profile", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=result.get("detail", "Profil non supprimé."))
+    return result
+
+
+@app.post("/web/brain/feedback")
+async def web_brain_feedback(request: Request, data: dict):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, result = await requete_stem_api("POST", "/app/brain/feedback", data, token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=result.get("detail", "Retour non enregistré."))
+    return result
+
+
+@app.get("/web/admin/intelligence/evolution")
+async def web_admin_intelligence_evolution(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("GET", "/admin/intelligence/evolution", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Indicateurs indisponibles."))
+    return data
+
+
+@app.get("/web/admin/platform/metrics")
+async def web_admin_platform_metrics(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("GET", "/admin/platform/metrics", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Indicateurs indisponibles."))
+    return data
+
+
+@app.get("/web/admin/vision/metrics")
+async def web_admin_vision_metrics(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("GET", "/admin/vision/metrics", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Indicateurs multimédias indisponibles."))
+    return data
+
+@app.get("/web/admin/settings")
+async def web_admin_settings(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("GET", "/admin/settings", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Paramètres indisponibles."))
+    return data
+
+
+@app.patch("/web/admin/settings")
+async def web_admin_update_settings(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    payload = await request.json()
+    status, data = await requete_stem_api("PATCH", "/admin/settings", payload, session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Modification des paramètres impossible."))
+    return data
+
+
+@app.get("/web/admin/subscriptions")
+async def web_admin_subscriptions(request: Request, plan: str = "", limit: int = 100, offset: int = 0):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    query = f"/admin/subscriptions?plan={quote(plan[:16])}&limit={max(1,min(limit,200))}&offset={max(0,offset)}"
+    status, data = await requete_stem_api("GET", query, token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Liste des abonnements indisponible."))
+    return data
+
+
+@app.put("/web/admin/subscriptions/{user_id}")
+async def web_admin_set_subscription(request: Request, user_id: int):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    payload = await request.json()
+    status, data = await requete_stem_api("PUT", f"/admin/subscriptions/{user_id}", payload, session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Modification de l’abonnement impossible."))
+    return data
+
+
+@app.get("/web/admin/payments")
+async def web_admin_payments(request: Request, tous: bool = True):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api(
+        "GET", "/admin/app/payments?tous=" + str(tous).lower(), token=session["token"]
+    )
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Consultation des paiements impossible."))
+    return data
+
+
+@app.post("/web/admin/payments/{reference}/validate")
+async def web_admin_validate_payment(request: Request, reference: str):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    payload = await request.json()
+    status, data = await requete_stem_api(
+        "POST", "/admin/app/payments/" + quote(reference, safe="") + "/validate", payload, session["token"]
+    )
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Validation du paiement impossible."))
+    return data
+
+
 @app.get("/web/admin/users")
 async def web_admin_users(request: Request, q: str = ""):
     session = obtenir_session_web(request)
