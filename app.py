@@ -927,6 +927,43 @@ async def web_admin_intelligence_metrics(request: Request):
     return data
 
 
+@app.get("/web/admin/knowledge")
+async def web_admin_knowledge_list(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("GET", "/admin/knowledge", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Accès refusé."))
+    return data
+
+
+@app.post("/web/admin/knowledge")
+async def web_admin_knowledge_add(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Données JSON invalides.")
+    status, data = await requete_stem_api("POST", "/admin/knowledge", payload, token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Publication impossible."))
+    return data
+
+
+@app.delete("/web/admin/knowledge/{entry_id}")
+async def web_admin_knowledge_archive(request: Request, entry_id: int):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("DELETE", f"/admin/knowledge/{entry_id}", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Archivage impossible."))
+    return data
+
+
 @app.get("/web/academy/progress")
 async def web_academy_progress(request: Request):
     session = obtenir_session_web(request)
@@ -1001,6 +1038,59 @@ async def web_admin_intelligence_evolution(request: Request):
     status, data = await requete_stem_api("GET", "/admin/intelligence/evolution", token=session["token"])
     if status >= 400:
         raise HTTPException(status_code=status, detail=data.get("detail", "Indicateurs indisponibles."))
+    return data
+
+
+@app.get("/web/admin/intelligence/quality")
+async def web_admin_intelligence_quality(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    status, data = await requete_stem_api("GET", "/admin/intelligence/quality", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Qualité indisponible."))
+    return data
+
+
+@app.get("/web/admin/intelligence/improvements")
+async def web_admin_intelligence_improvements(request: Request, status_filter: str = ""):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    query = f"?status={status_filter}" if status_filter in ("pending", "approved", "rejected") else ""
+    status, data = await requete_stem_api("GET", f"/admin/intelligence/improvements{query}", token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Propositions indisponibles."))
+    return data
+
+
+@app.post("/web/admin/intelligence/improvements")
+async def web_admin_create_intelligence_improvement(request: Request):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Données JSON invalides.")
+    status, data = await requete_stem_api("POST", "/admin/intelligence/improvements", payload, token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Création impossible."))
+    return data
+
+
+@app.post("/web/admin/intelligence/improvements/{proposal_id}/review")
+async def web_admin_review_intelligence_improvement(request: Request, proposal_id: int):
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Données JSON invalides.")
+    status, data = await requete_stem_api("POST", f"/admin/intelligence/improvements/{proposal_id}/review", payload, token=session["token"])
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=data.get("detail", "Examen impossible."))
     return data
 
 

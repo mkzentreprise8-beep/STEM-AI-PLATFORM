@@ -713,3 +713,20 @@ Les clés `STEM_ADMIN_KEY`, `STEM_API_KEY` et les autres secrets restent gérés
 - Indicateurs d'évolution visibles dans l'administration.
 - Les retours ne réentraînent pas automatiquement le modèle : ils constituent des données d'évaluation pour une amélioration contrôlée.
 - Les utilisateurs peuvent supprimer leur profil d'apprentissage ; les données de progression restent séparées.
+
+
+## Phase 7 — STEM KNOWLEDGE ENGINE
+
+La Phase 7 ajoute une base de connaissances documentées multidomaine, une recherche locale, la provenance des sources, un indice de confiance et des outils de gestion dans la console administrateur. Les entrées sont ajoutées par un administrateur et archivées sans suppression définitive. Cette fonctionnalité n’effectue pas de recherche Internet en direct et ne réentraîne pas automatiquement le modèle. Voir `PHASE7_CHANGELOG.md` pour les détails et limites de validation.
+
+## Phase 8 — Advanced Reasoning Engine
+
+Ajout d'une couche de directives adaptatives pour structurer la résolution de problèmes, vérifier les calculs et les unités, comparer des options, diagnostiquer les problèmes techniques et soutenir l'apprentissage. Cette couche s'appuie sur le modèle existant : elle ne constitue pas un réentraînement ni une garantie d'exactitude. Voir `PHASE8_CHANGELOG.md`.
+
+
+## Phase 9 — Controlled Continuous Learning & Performance Optimization
+
+La Phase 9 ajoute une boucle d'amélioration contrôlée : indicateurs de retours par catégorie, propositions d'amélioration, examen par un administrateur et journalisation des décisions. Une approbation ne change pas automatiquement le modèle ou les connaissances de production. Voir `PHASE9_CHANGELOG.md`.
+
+## Phase 9 — apprentissage continu contrôlé
+La console « Intelligence STEM » permet de consulter les retours qualité par domaine, de soumettre des propositions et de les approuver ou rejeter avec une note. Les actions passent par des routes proxy utilisant la session web, puis par les routes centrales protégées administrateur. Une approbation ne modifie pas le modèle et ne lance aucun réentraînement automatique.
