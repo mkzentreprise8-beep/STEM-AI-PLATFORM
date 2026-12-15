@@ -409,6 +409,24 @@
             <input type="range" id="speechRate" min="0.75" max="1.5" step="0.05" value="1">
             <span class="settings-hint">Plus lent ←  → Plus rapide</span>
         </label>
+        <section class="settings-subscription" aria-labelledby="learningProfileTitle">
+            <div class="settings-section-heading">
+                <h3 id="learningProfileTitle">Mon profil d’apprentissage</h3>
+                <p>Indiquez vos domaines d’intérêt et vos objectifs. La personnalisation reste désactivée tant que vous ne l’autorisez pas.</p>
+            </div>
+            <label class="settings-field" for="learningInterests">Domaines qui m’intéressent
+                <input id="learningInterests" type="text" maxlength="500" placeholder="Ex. IA, sciences, agriculture, langues">
+            </label>
+            <label class="settings-field" for="learningLevel">Mon niveau actuel
+                <select id="learningLevel"><option value="beginner">Débutant</option><option value="intermediate">Intermédiaire</option><option value="advanced">Avancé</option><option value="professional">Professionnel</option></select>
+            </label>
+            <label class="settings-field" for="learningGoals">Mes objectifs d’apprentissage
+                <input id="learningGoals" type="text" maxlength="500" placeholder="Ex. apprendre Python, améliorer mon anglais">
+            </label>
+            <label class="learning-consent"><input id="learningPersonalization" type="checkbox"> J’autorise STEM à utiliser ce profil pour personnaliser ses explications et recommandations.</label>
+            <button type="button" id="deleteLearningProfile" class="subscription-secondary">Supprimer mon profil d’apprentissage</button>
+            <p class="subscription-feedback" id="learningProfileFeedback" role="status" aria-live="polite"></p>
+        </section>
         <section class="settings-subscription" aria-labelledby="subscriptionSettingsTitle">
             <div class="settings-section-heading">
                 <h3 id="subscriptionSettingsTitle">Abonnement</h3>
