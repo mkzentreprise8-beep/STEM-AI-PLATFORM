@@ -1836,6 +1836,115 @@ def admin_intelligence_evolution(user: dict = Depends(_require_app_admin)):
 
 
 # ==========================================================
+# STEM CONTROLLED CONTINUOUS LEARNING — PHASE 9
+# Human-reviewed improvement proposals; no automatic retraining.
+# ==========================================================
+
+@app.get("/admin/intelligence/quality")
+def admin_intelligence_quality(user: dict = Depends(_require_app_admin)):
+    db = obtenir_base()
+    return {
+        "metrics": db.get_brain_evolution_metrics(),
+        "by_category": db.get_brain_feedback_quality_breakdown(),
+        "notice": "Les évaluations sont des signaux indicatifs, pas une preuve de vérité."
+    }
+
+@app.get("/admin/intelligence/improvements")
+def admin_intelligence_improvements(status: str = Query(default=None), user: dict = Depends(_require_app_admin)):
+    if status is not None and status not in ("pending", "approved", "rejected"):
+        raise HTTPException(status_code=422, detail="Statut invalide.")
+    return {"proposals": obtenir_base().list_learning_improvement_proposals(status, 200)}
+
+@app.post("/admin/intelligence/improvements")
+def admin_create_intelligence_improvement(data: Dict[str, Any] = Body(...), user: dict = Depends(_require_app_admin)):
+    allowed = {"category", "title", "description", "evidence_count"}
+    if set(data) - allowed:
+        raise HTTPException(status_code=422, detail="Champs non autorisés.")
+    category = str(data.get("category", "general")).strip()
+    title = str(data.get("title", "")).strip()
+    description = str(data.get("description", "")).strip()
+    try:
+        evidence_count = int(data.get("evidence_count", 0))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Nombre de preuves invalide.")
+    if not category or len(category) > 60 or not title or len(title) > 180 or not description or len(description) > 3000 or evidence_count < 0:
+        raise HTTPException(status_code=422, detail="Proposition invalide.")
+    db = obtenir_base()
+    proposal = db.create_learning_improvement_proposal(category, title, description, evidence_count, user["id"])
+    db.enregistrer_action_admin(user["id"], "intelligence.improvement_created", "improvement_proposal", proposal.get("id"), {"category": category, "evidence_count": evidence_count})
+    return {"status": "pending_review", "proposal": proposal}
+
+@app.post("/admin/intelligence/improvements/{proposal_id}/review")
+def admin_review_intelligence_improvement(proposal_id: int, data: Dict[str, Any] = Body(...), user: dict = Depends(_require_app_admin)):
+    if set(data) - {"decision", "note"}:
+        raise HTTPException(status_code=422, detail="Champs non autorisés.")
+    decision = str(data.get("decision", ""))
+    note = data.get("note")
+    if decision not in ("approved", "rejected") or (note is not None and (not isinstance(note, str) or len(note) > 1000)):
+        raise HTTPException(status_code=422, detail="Décision ou note invalide.")
+    db = obtenir_base()
+    if not db.review_learning_improvement_proposal(proposal_id, decision, note, user["id"]):
+        raise HTTPException(status_code=404, detail="Proposition introuvable ou déjà examinée.")
+    db.enregistrer_action_admin(user["id"], "intelligence.improvement_reviewed", "improvement_proposal", proposal_id, {"decision": decision})
+    return {"status": decision, "id": proposal_id, "model_changed": False}
+
+
+
+
+# ==========================================================
+# STEM KNOWLEDGE ENGINE — PHASE 7
+# Connaissances documentées, recherche et provenance
+# ==========================================================
+
+@app.get("/app/knowledge/search")
+def app_knowledge_search(q: str = Query(..., min_length=2, max_length=300),
+                        domain: str = Query(default=None, max_length=80),
+                        user: dict = Depends(_require_app_user)):
+    entries = obtenir_base().search_knowledge(q, domain=domain, limit=6)
+    return {"query": q, "results": entries, "notice": "Les résultats sont issus de la base documentaire STEM et ne représentent pas une recherche Internet en direct."}
+
+@app.get("/admin/knowledge")
+def admin_knowledge_list(user: dict = Depends(_require_app_admin)):
+    return {"entries": obtenir_base().list_knowledge_entries(200)}
+
+@app.post("/admin/knowledge")
+def admin_knowledge_add(data: Dict[str, Any] = Body(...), user: dict = Depends(_require_app_admin)):
+    allowed={"domain","title","content","source_name","source_url","published_at","confidence"}
+    if set(data)-allowed:
+        raise HTTPException(status_code=422, detail="Champs de connaissance non autorisés.")
+    domain=str(data.get("domain", "")).strip().lower()
+    title=str(data.get("title", "")).strip()
+    content=str(data.get("content", "")).strip()
+    source_name=str(data.get("source_name", "")).strip()
+    source_url=data.get("source_url")
+    published_at=data.get("published_at")
+    confidence=data.get("confidence", 0.75)
+    if not domain or len(domain)>80 or not title or len(title)>240 or not content or len(content)>12000 or not source_name or len(source_name)>200:
+        raise HTTPException(status_code=422, detail="Domaine, titre, contenu ou source invalide.")
+    if source_url is not None and (not isinstance(source_url,str) or len(source_url)>1000 or not source_url.startswith(("https://","http://"))):
+        raise HTTPException(status_code=422, detail="URL de source invalide.")
+    if published_at is not None and (not isinstance(published_at,str) or len(published_at)>40):
+        raise HTTPException(status_code=422, detail="Date de publication invalide.")
+    try: confidence=float(confidence)
+    except (TypeError,ValueError): raise HTTPException(status_code=422, detail="Indice de confiance invalide.")
+    if not 0.0 <= confidence <= 1.0:
+        raise HTTPException(status_code=422, detail="La confiance doit être comprise entre 0 et 1.")
+    db = obtenir_base()
+    entry = db.add_knowledge_entry(domain,title,content,source_name,source_url,published_at,confidence,user["id"])
+    db.enregistrer_action_admin(user["id"], "knowledge.published", "knowledge_entry", entry.get("id"),
+                               {"domain": domain, "title": title, "source_name": source_name, "confidence": confidence})
+    return {"status":"published", "entry": entry}
+
+@app.delete("/admin/knowledge/{entry_id}")
+def admin_knowledge_archive(entry_id: int, user: dict = Depends(_require_app_admin)):
+    if entry_id <= 0: raise HTTPException(status_code=422, detail="Identifiant invalide.")
+    db = obtenir_base()
+    if not db.archive_knowledge_entry(entry_id): raise HTTPException(status_code=404, detail="Entrée introuvable.")
+    db.enregistrer_action_admin(user["id"], "knowledge.archived", "knowledge_entry", entry_id, {})
+    return {"status":"archived", "id":entry_id}
+
+
+# ==========================================================
 # MEMOIRE PRIVEE DE L'APPLICATION
 # ==========================================================
 

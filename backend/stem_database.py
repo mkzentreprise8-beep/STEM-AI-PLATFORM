@@ -227,6 +227,50 @@ class StemDatabase:
         return True
 
     # ======================================================
+    # 5. MOTEUR DE CONNAISSANCES — PHASE 7
+    # ======================================================
+
+    @synchronized
+    def add_knowledge_entry(self, domain, title, content, source_name, source_url=None, published_at=None, confidence=0.75, created_by=None):
+        import hashlib
+        now = self._now()
+        canonical = "\n".join([str(domain).strip().lower(), str(title).strip().lower(), str(content).strip()])
+        digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        self._execute("""INSERT INTO knowledge_entries
+            (domain,title,content,source_name,source_url,published_at,verified_at,confidence,status,content_hash,created_by,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,'published',?,?,?,?)
+            ON CONFLICT(content_hash) DO UPDATE SET source_name=excluded.source_name, source_url=excluded.source_url, published_at=excluded.published_at, verified_at=excluded.verified_at, confidence=excluded.confidence, status='published', updated_at=excluded.updated_at
+        """, (domain.strip().lower(), title.strip(), content.strip(), source_name.strip(), source_url, published_at, now, float(confidence), digest, created_by, now, now))
+        self._commit()
+        row = self._execute("SELECT * FROM knowledge_entries WHERE content_hash=?", (digest,)).fetchone()
+        return self._dict(row)
+
+    @synchronized
+    def search_knowledge(self, query, domain=None, limit=5):
+        terms = [x for x in str(query or '').lower().split() if len(x) > 1][:8]
+        if not terms:
+            return []
+        clauses=[]; params=[]
+        for term in terms:
+            clauses.append("(LOWER(title) LIKE ? OR LOWER(content) LIKE ? OR LOWER(domain) LIKE ?)")
+            like=f"%{term}%"; params.extend([like,like,like])
+        sql="SELECT id,domain,title,content,source_name,source_url,published_at,verified_at,confidence FROM knowledge_entries WHERE status='published' AND ("+" OR ".join(clauses)+")"
+        if domain:
+            sql += " AND domain=?"; params.append(domain.strip().lower())
+        sql += " ORDER BY verified_at DESC, confidence DESC LIMIT ?"; params.append(max(1,min(int(limit),10)))
+        return self._rows(self._execute(sql, tuple(params)).fetchall())
+
+    @synchronized
+    def list_knowledge_entries(self, limit=100):
+        return self._rows(self._execute("SELECT id,domain,title,source_name,source_url,published_at,verified_at,confidence,status,created_at FROM knowledge_entries ORDER BY updated_at DESC LIMIT ?", (max(1,min(int(limit),250)),)).fetchall())
+
+    @synchronized
+    def archive_knowledge_entry(self, entry_id):
+        cur=self._execute("UPDATE knowledge_entries SET status='archived', updated_at=? WHERE id=?", (self._now(), int(entry_id)))
+        self._commit()
+        return cur.rowcount > 0
+
+    # ======================================================
     # 5. CRÉATION ET MIGRATION DES TABLES
     # ======================================================
 
@@ -447,6 +491,41 @@ class StemDatabase:
             """,
 
             f"""
+            CREATE TABLE IF NOT EXISTS learning_improvement_proposals (
+                id {id_type},
+                category TEXT NOT NULL DEFAULT 'general',
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                evidence_count INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'pending',
+                admin_note TEXT,
+                created_by {foreign_id},
+                reviewed_by {foreign_id},
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """,
+
+            f"""
+            CREATE TABLE IF NOT EXISTS knowledge_entries (
+                id {id_type},
+                domain TEXT NOT NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                source_name TEXT NOT NULL,
+                source_url TEXT,
+                published_at TEXT,
+                verified_at TEXT NOT NULL,
+                confidence REAL NOT NULL DEFAULT 0.75,
+                status TEXT NOT NULL DEFAULT 'published',
+                content_hash TEXT NOT NULL UNIQUE,
+                created_by {foreign_id},
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """,
+
+            f"""
             CREATE TABLE IF NOT EXISTS academy_certificates (
                 id {id_type},
                 user_id {foreign_id} NOT NULL,
@@ -485,7 +564,9 @@ class StemDatabase:
                 "CREATE INDEX IF NOT EXISTS idx_brain_feedback_rating ON brain_feedback(rating)",
                 "CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_logs(created_at)",
                 "CREATE INDEX IF NOT EXISTS idx_multimodal_created ON multimodal_events(created_at)",
-                "CREATE INDEX IF NOT EXISTS idx_multimodal_kind_status ON multimodal_events(media_kind, status)"
+                "CREATE INDEX IF NOT EXISTS idx_multimodal_kind_status ON multimodal_events(media_kind, status)",
+                "CREATE INDEX IF NOT EXISTS idx_knowledge_domain_status ON knowledge_entries(domain, status)",
+                "CREATE INDEX IF NOT EXISTS idx_knowledge_verified ON knowledge_entries(verified_at)"
             ]
 
             for sql in indexes:
@@ -2394,6 +2475,53 @@ class StemDatabase:
                 "negative_feedback": int(negative), "academy_learners": int(learners),
                 "academy_completions": int(courses), "personalized_profiles": int(profiles),
                 "feedback_quality_rate": round((positive / total) * 100, 1) if total else None}
+
+    # ======================================================
+    # 14B. APPRENTISSAGE CONTROLE — PHASE 9
+    # Les retours alimentent des indicateurs et des propositions;
+    # aucune modification du modèle n'est automatique.
+    # ======================================================
+
+    @synchronized
+    def list_learning_improvement_proposals(self, status=None, limit=100):
+        sql = "SELECT * FROM learning_improvement_proposals"
+        params = []
+        if status in ("pending", "approved", "rejected"):
+            sql += " WHERE status = ?"
+            params.append(status)
+        sql += " ORDER BY updated_at DESC LIMIT ?"
+        params.append(max(1, min(int(limit), 200)))
+        return self._rows(self._execute(sql, tuple(params)).fetchall())
+
+    @synchronized
+    def create_learning_improvement_proposal(self, category, title, description, evidence_count=0, created_by=None):
+        now = self._now()
+        self._execute("""INSERT INTO learning_improvement_proposals
+            (category,title,description,evidence_count,status,created_by,created_at,updated_at)
+            VALUES (?,?,?,?,'pending',?,?,?)""",
+            (str(category)[:60], str(title)[:180], str(description)[:3000],
+             max(0, min(int(evidence_count), 1000000)), created_by, now, now))
+        self._commit()
+        row = self._execute("SELECT * FROM learning_improvement_proposals ORDER BY id DESC LIMIT 1").fetchone()
+        return self._dict(row)
+
+    @synchronized
+    def review_learning_improvement_proposal(self, proposal_id, status, admin_note=None, reviewed_by=None):
+        if status not in ("approved", "rejected"):
+            raise ValueError("Décision de validation invalide.")
+        cur = self._execute("""UPDATE learning_improvement_proposals
+            SET status=?, admin_note=?, reviewed_by=?, updated_at=? WHERE id=? AND status='pending'""",
+            (status, str(admin_note or "")[:1000] or None, reviewed_by, self._now(), int(proposal_id)))
+        self._commit()
+        return cur.rowcount > 0
+
+    @synchronized
+    def get_brain_feedback_quality_breakdown(self):
+        rows = self._rows(self._execute("""SELECT category, COUNT(*) AS total,
+            SUM(CASE WHEN rating='positive' THEN 1 ELSE 0 END) AS positive,
+            SUM(CASE WHEN rating='negative' THEN 1 ELSE 0 END) AS negative
+            FROM brain_feedback GROUP BY category ORDER BY total DESC LIMIT 30""").fetchall())
+        return rows
 
     # ======================================================
     # 15. CERTIFICATS STEM ACADEMY
