@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080b10">
+  <title>STEM — Espace enseignant</title>
+  <link rel="stylesheet" href="/static/css/education_teacher.css">
+</head>
+<body>
+<main class="teacher-shell">
+  <header class="topbar">
+    <div class="brand">STEM<small>Smart Technology, Evolving Mind</small></div>
+    <nav class="top-actions"><a class="link-button" href="/platform">Plateforme</a><a class="link-button" href="/logout">Déconnexion</a></nav>
+  </header>
+
+  <section class="hero">
+    <div class="eyebrow">STEM Éducation RDC</div>
+    <h1>Espace enseignant</h1>
+    <p>Préparez progressivement votre environnement pédagogique : profil, établissement et classes. L’enseignant reste responsable des décisions pédagogiques.</p>
+  </section>
+
+  <div class="notice">Phase 10.2 — espace de gestion en cours de construction. Les fonctions de leçons, d’évaluations et de suivi des élèves seront ajoutées dans les phases suivantes.</div>
+
+  <div class="section-head"><div><h2>Mon environnement</h2><p>Les informations sont associées à votre compte STEM connecté.</p></div><span id="module-status" class="loading">Chargement…</span></div>
+
+  <section class="grid">
+    <article class="panel">
+      <h3>Profil enseignant</h3>
+      <form id="profile-form">
+        <div class="form-grid">
+          <div class="field"><label for="preferred_language">Langue préférée</label><select id="preferred_language"><option value="fr">Français</option><option value="ln">Lingala</option><option value="sw">Swahili</option></select></div>
+          <div class="field"><label for="institution_name">Établissement (facultatif)</label><input id="institution_name" maxlength="160" placeholder="Nom de l’établissement"></div>
+        </div>
+        <div class="form-actions"><button class="primary-button" type="submit">Enregistrer le profil</button></div>
+        <div class="status" id="profile-status" aria-live="polite"></div>
+      </form>
+      <div class="lang-row"><span class="lang-chip">Français</span><span class="lang-chip">Lingala</span><span class="lang-chip">Swahili</span></div>
+    </article>
+
+    <article class="panel">
+      <h3>Ajouter un établissement</h3>
+      <form id="institution-form">
+        <div class="form-grid">
+          <div class="field full"><label for="institution-new-name">Nom de l’établissement</label><input id="institution-new-name" maxlength="160" required placeholder="Ex. École…"></div>
+          <div class="field"><label for="institution-type">Type</label><select id="institution-type"><option value="school">École</option><option value="training_center">Centre de formation</option><option value="other">Autre</option></select></div>
+          <div class="field"><label for="institution-city">Ville</label><input id="institution-city" maxlength="100" placeholder="Ex. Kinshasa"></div>
+          <div class="field full"><label for="institution-province">Province (facultatif)</label><input id="institution-province" maxlength="100" placeholder="Province"></div>
+        </div>
+        <div class="form-actions"><button class="primary-button" type="submit">Ajouter</button></div>
+        <div class="status" id="institution-status" aria-live="polite"></div>
+      </form>
+    </article>
+
+    <article class="panel">
+      <h3>Créer une classe</h3>
+      <form id="class-form">
+        <div class="form-grid">
+          <div class="field full"><label for="class-name">Nom de la classe</label><input id="class-name" maxlength="120" required placeholder="Ex. 3e secondaire A"></div>
+          <div class="field"><label for="class-level">Niveau</label><select id="class-level"><option value="primary">Primaire</option><option value="secondary">Secondaire</option><option value="vocational">Formation professionnelle</option><option value="other">Autre</option></select></div>
+          <div class="field"><label for="class-language">Langue</label><select id="class-language"><option value="fr">Français</option><option value="ln">Lingala</option><option value="sw">Swahili</option></select></div>
+          <div class="field"><label for="school-year">Année scolaire</label><input id="school-year" maxlength="30" placeholder="2026-2027"></div>
+          <div class="field"><label for="class-institution">Établissement</label><select id="class-institution"><option value="">Aucun établissement</option></select></div>
+        </div>
+        <div class="form-actions"><button class="primary-button" type="submit">Créer la classe</button></div>
+        <div class="status" id="class-status" aria-live="polite"></div>
+      </form>
+    </article>
+
+    <article class="panel"><h3>Mes établissements</h3><div id="institutions-list" class="list"><div class="empty">Chargement…</div></div></article>
+    <article class="panel"><h3>Mes classes</h3><div id="classes-list" class="list"><div class="empty">Chargement…</div></div></article>
+    <article class="panel lesson-panel">
+      <h3>Préparer une leçon</h3>
+      <p class="panel-help">Créez une fiche pédagogique à conserver dans votre espace enseignant.</p>
+      <form id="lesson-form">
+        <div class="form-grid">
+          <div class="field full"><label for="lesson-title">Titre de la leçon</label><input id="lesson-title" maxlength="180" required placeholder="Ex. Les fractions"></div>
+          <div class="field"><label for="lesson-subject">Matière</label><input id="lesson-subject" maxlength="100" required placeholder="Mathématiques"></div>
+          <div class="field"><label for="lesson-level">Niveau</label><select id="lesson-level"><option value="primary">Primaire</option><option value="secondary">Secondaire</option><option value="vocational">Formation professionnelle</option><option value="other">Autre</option></select></div>
+          <div class="field"><label for="lesson-language">Langue</label><select id="lesson-language"><option value="fr">Français</option><option value="ln">Lingala</option><option value="sw">Swahili</option></select></div>
+          <div class="field"><label for="lesson-class">Classe (facultatif)</label><select id="lesson-class"><option value="">Aucune classe</option></select></div>
+          <div class="field"><label for="lesson-duration">Durée (minutes)</label><input id="lesson-duration" type="number" min="1" max="600" placeholder="50"></div>
+          <div class="field"><label for="lesson-status">État</label><select id="lesson-status"><option value="draft">Brouillon</option><option value="ready">Prête à utiliser</option></select></div>
+          <div class="field full"><label for="lesson-objectives">Objectifs pédagogiques</label><textarea id="lesson-objectives" rows="3" maxlength="4000" placeholder="À la fin de la leçon, les élèves seront capables de…"></textarea></div>
+          <div class="field full"><label for="lesson-content">Déroulement et contenu</label><textarea id="lesson-content" rows="7" maxlength="30000" required placeholder="Introduction, explications, exemples, activité…"></textarea></div>
+          <div class="field full"><label for="lesson-materials">Matériel et ressources</label><textarea id="lesson-materials" rows="2" maxlength="4000" placeholder="Tableau, craie, cahiers…"></textarea></div>
+        </div>
+        <div class="form-actions"><button class="primary-button" type="submit">Enregistrer la leçon</button></div>
+        <div class="status" id="lesson-status" aria-live="polite"></div>
+      </form>
+    </article>
+    <article class="panel"><h3>Mes leçons</h3><div id="lessons-list" class="list"><div class="empty">Chargement…</div></div></article>
+  </section>
+  <p class="footer-note">STEM — Smart Technology, Evolving Mind · Développé par MKZ ENTREPRISE</p>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const setStatus = (id, message, kind='') => { const el=$(id); el.textContent=message; el.className='status '+kind; };
+  const request = async (url, options={}) => {
+    const response = await fetch(url, {credentials:'same-origin', headers:{'Content-Type':'application/json', ...(options.headers||{})}, ...options});
+    let data={}; try { data=await response.json(); } catch (_) {}
+    if (!response.ok) throw new Error(data.detail || 'Une erreur est survenue.');
+    return data;
+  };
+  const safeText = (value) => String(value ?? '');
+  function renderList(id, items, emptyText, formatter) {
+    const root=$(id); root.replaceChildren();
+    if (!Array.isArray(items) || !items.length) { const p=document.createElement('p'); p.className='empty'; p.textContent=emptyText; root.append(p); return; }
+    items.forEach(item => { const div=document.createElement('div'); div.className='list-item'; formatter(div,item); root.append(div); });
+  }
+  function renderInstitutions(items) {
+    renderList('institutions-list',items,'Aucun établissement enregistré.',(div,item)=>{
+      const strong=document.createElement('strong'); strong.textContent=safeText(item.name); div.append(strong);
+      const small=document.createElement('small'); small.textContent=[item.city,item.province].filter(Boolean).join(' · ') || 'Établissement'; div.append(small);
+    });
+    const select=$('class-institution'); select.replaceChildren();
+    const none=document.createElement('option'); none.value=''; none.textContent='Aucun établissement'; select.append(none);
+    (items||[]).forEach(item=>{const option=document.createElement('option');option.value=item.id;option.textContent=item.name;select.append(option);});
+  }
+  function renderClasses(items) {
+    const lessonSelect=$('lesson-class'); if (lessonSelect) { lessonSelect.replaceChildren(); const none=document.createElement('option'); none.value=''; none.textContent='Aucune classe'; lessonSelect.append(none); (items||[]).forEach(item=>{const option=document.createElement('option');option.value=item.id;option.textContent=item.name;lessonSelect.append(option);}); }
+    renderList('classes-list',items,'Aucune classe créée.',(div,item)=>{
+      const strong=document.createElement('strong'); strong.textContent=safeText(item.name); div.append(strong);
+      const small=document.createElement('small'); small.textContent=[item.education_level,item.language,item.school_year,item.institution_name].filter(Boolean).join(' · '); div.append(small);
+    });
+  }
+  function renderLessons(items) {
+    renderList('lessons-list',items,'Aucune leçon enregistrée.',(div,item)=>{
+      const strong=document.createElement('strong'); strong.textContent=safeText(item.title); div.append(strong);
+      const small=document.createElement('small'); small.textContent=[item.subject,item.education_level,item.language,item.status==='ready'?'Prête':'Brouillon',item.class_name].filter(Boolean).join(' · '); div.append(small);
+    });
+    const select=$('lesson-class'); select.replaceChildren();
+    const none=document.createElement('option'); none.value=''; none.textContent='Aucune classe'; select.append(none);
+    document.querySelectorAll('#classes-list .list-item').forEach(()=>{});
+  }
+  async function refresh() {
+    try {
+      const [status,profile,institutions,classes,lessons]=await Promise.all([
+        request('/web/education/status'),request('/web/education/teacher-profile'),request('/web/education/institutions'),request('/web/education/classes'),request('/web/education/lessons')
+      ]);
+      $('module-status').textContent=status.status==='foundation'?'Fondations actives':'Module connecté';
+      if(profile){$('preferred_language').value=profile.preferred_language||'fr';$('institution_name').value=profile.institution_name||'';}
+      renderInstitutions(institutions); renderClasses(classes); renderLessons(lessons);
+    } catch(error) { $('module-status').textContent='Service indisponible'; setStatus('profile-status',error.message,'error'); }
+  }
+  $('profile-form').addEventListener('submit',async e=>{e.preventDefault();setStatus('profile-status','Enregistrement…');try{await request('/web/education/teacher-profile',{method:'PUT',body:JSON.stringify({preferred_language:$('preferred_language').value,institution_name:$('institution_name').value.trim()})});setStatus('profile-status','Profil enregistré.','success');}catch(error){setStatus('profile-status',error.message,'error');}});
+  $('institution-form').addEventListener('submit',async e=>{e.preventDefault();setStatus('institution-status','Ajout…');try{await request('/web/education/institutions',{method:'POST',body:JSON.stringify({name:$('institution-new-name').value.trim(),institution_type:$('institution-type').value,city:$('institution-city').value.trim(),province:$('institution-province').value.trim()})});e.target.reset();setStatus('institution-status','Établissement ajouté.','success');await refresh();}catch(error){setStatus('institution-status',error.message,'error');}});
+  $('class-form').addEventListener('submit',async e=>{e.preventDefault();setStatus('class-status','Création…');const institution=$('class-institution').value;try{await request('/web/education/classes',{method:'POST',body:JSON.stringify({name:$('class-name').value.trim(),education_level:$('class-level').value,language:$('class-language').value,school_year:$('school-year').value.trim(),institution_id:institution?Number(institution):null})});e.target.reset();setStatus('class-status','Classe créée.','success');await refresh();}catch(error){setStatus('class-status',error.message,'error');}});
+  $('lesson-form').addEventListener('submit',async e=>{
+    e.preventDefault(); setStatus('lesson-status','Enregistrement…');
+    const classValue=$('lesson-class').value, duration=$('lesson-duration').value;
+    const payload={title:$('lesson-title').value.trim(),subject:$('lesson-subject').value.trim(),education_level:$('lesson-level').value,language:$('lesson-language').value,class_id:classValue?Number(classValue):null,duration_minutes:duration?Number(duration):null,status:$('lesson-status').value,objectives:$('lesson-objectives').value.trim(),content:$('lesson-content').value.trim(),materials:$('lesson-materials').value.trim()};
+    try { await request('/web/education/lessons',{method:'POST',body:JSON.stringify(payload)}); e.target.reset(); setStatus('lesson-status','Leçon enregistrée.','success'); await refresh(); }
+    catch(error) { setStatus('lesson-status',error.message,'error'); }
+  });
+  refresh();
+})();
+</script>
+</body>
+</html>
