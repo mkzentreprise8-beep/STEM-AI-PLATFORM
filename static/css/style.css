@@ -1430,3 +1430,21 @@ select:focus-visible {
 
 /* Phase 6 — retours de qualité et consentement du profil apprenant */
 .message-feedback{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:7px 0 0 2px;color:var(--muted);font-size:11px}.message-feedback button{border:1px solid var(--border);background:transparent;color:var(--muted);border-radius:7px;padding:5px 9px;font:inherit;cursor:pointer}.message-feedback button.selected{border-color:#6c9d83;color:#9bd6b3}.message-feedback button:disabled{cursor:default;opacity:.75}.learning-consent{display:flex;align-items:flex-start;gap:9px;margin:14px 0;color:var(--muted);font-size:12px;line-height:1.5}.learning-consent input{margin-top:2px;accent-color:#8aa9ff}.settings-subscription input[type=text]{width:100%;padding:11px;background:#303236;color:var(--text);border:1px solid var(--border);border-radius:10px;font:inherit}
+
+
+/* Indicateur discret pendant la génération progressive de STEM. */
+.message.is-streaming .message-text::after {
+    content: "▋";
+    display: inline-block;
+    margin-left: 2px;
+    opacity: 0.85;
+    animation: stem-stream-caret 1s steps(2, start) infinite;
+}
+@keyframes stem-stream-caret {
+    to { visibility: hidden; }
+}
+.message-stream-error {
+    margin-top: 10px;
+    opacity: 0.75;
+    font-size: 0.9em;
+}
