@@ -1487,6 +1487,43 @@ async def web_chat_stream(data: ChatRequest, request: Request):
             json={"message": message}, headers=headers
         )
         upstream = await client.send(upstream_request, stream=True)
+        if upstream.status_code == 404:
+            # Compatibilité avec une API centrale plus ancienne qui expose
+            # /app/chat mais pas encore /app/chat/stream.
+            await upstream.aclose()
+            await client.aclose()
+            fallback_status, fallback_data = await requete_stem_api(
+                "POST", "/app/chat", {"message": message}, token=session["token"]
+            )
+            if fallback_status >= 400:
+                logger.error(
+                    "Chat indisponible : streaming HTTP 404, fallback /app/chat HTTP %s (API_URL=%s)",
+                    fallback_status, API_URL
+                )
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        "Le service de conversation STEM est introuvable. "
+                        "Vérifiez STEM_API_URL et le déploiement du service API."
+                    )
+                )
+            answer = extraire_valeur(fallback_data, "response", "answer", "reply")
+            if not isinstance(answer, str) or not answer.strip():
+                raise HTTPException(
+                    status_code=502,
+                    detail="L'API STEM n'a pas retourné de réponse exploitable."
+                )
+
+            async def fallback_events():
+                yield "data: " + __import__("json").dumps(
+                    {"type": "chunk", "text": answer}, ensure_ascii=False
+                ) + "\n\n"
+                yield "data: " + __import__("json").dumps({"type": "done"}) + "\n\n"
+
+            return StreamingResponse(
+                fallback_events(), media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"}
+            )
         if upstream.status_code >= 400:
             body = await upstream.aread()
             status_code = upstream.status_code
@@ -1497,6 +1534,7 @@ async def web_chat_stream(data: ChatRequest, request: Request):
                 detail = error_data.get("detail", "Erreur sur le service STEM.")
             except Exception:
                 detail = "Erreur sur le service STEM."
+            logger.error("API STEM HTTP %s sur %s/app/chat/stream : %s", status_code, API_URL, detail)
             raise HTTPException(status_code=status_code, detail=detail)
     except HTTPException:
         raise

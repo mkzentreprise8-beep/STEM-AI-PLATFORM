@@ -763,3 +763,8 @@ Cette étape ne comprend pas encore les leçons, évaluations, dossiers élèves
 ## Phase 10.3 — Préparation des cours
 
 La Phase 10.3 ajoute la création et la consultation de fiches de leçon privées dans l’espace enseignant. Les leçons sont liées au compte enseignant et peuvent être associées à une classe appartenant à ce compte. Voir `PHASE10_3_CHANGELOG.md`.
+
+
+## Phase 10.5 — Résilience du chat
+
+La plateforme Web tente le streaming via `/app/chat/stream`. Si une ancienne API centrale renvoie HTTP 404 sur cette route, elle utilise `/app/chat` comme solution de compatibilité et renvoie la réponse au navigateur au format SSE. Si les deux routes sont introuvables, le journal Render indique de vérifier `STEM_API_URL` et le déploiement de l’API.
