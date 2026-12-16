@@ -24,6 +24,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict
 
+from fastapi.responses import StreamingResponse
 from fastapi import (
     FastAPI,
     HTTPException,
@@ -1428,6 +1429,35 @@ def app_chat(
             status_code=500,
             detail="Erreur interne de STEM."
         )
+
+
+@app.post("/app/chat/stream")
+def app_chat_stream(
+    data: AppChatRequest,
+    user: dict = Depends(_require_app_user)
+):
+    message = data.message.strip()
+    if not message:
+        raise HTTPException(status_code=422, detail="Message vide.")
+
+    def events():
+        try:
+            for fragment in brain.reflechir_stream(
+                message,
+                user["whatsapp_id"],
+                user.get("display_name") or "Utilisateur"
+            ):
+                yield "data: " + json.dumps({"type": "chunk", "text": fragment}, ensure_ascii=False) + "\n\n"
+            yield "data: " + json.dumps({"type": "done"}) + "\n\n"
+        except Exception:
+            logger.exception("Erreur dans /app/chat/stream.")
+            yield "data: " + json.dumps({"type": "error", "message": "STEM rencontre un problème technique pendant la génération."}, ensure_ascii=False) + "\n\n"
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "Connection": "keep-alive"}
+    )
 
 
 def _multimodal_kind(mime_type: str) -> str:
@@ -3284,6 +3314,23 @@ def modifier_statut_utilisateur_api(
         "whatsapp_id": whatsapp_id,
         "result": resultat
     }
+
+
+# ==========================================================
+# STEM EDUCATION — PHASE 10.1
+# ==========================================================
+
+try:
+    from .education.education_api import create_education_router
+except (ImportError, ValueError):
+    from education.education_api import create_education_router
+
+app.include_router(
+    create_education_router(
+        get_db=brain.obtenir_base,
+        require_user=_require_app_user,
+    )
+)
 
 
 # ==========================================================

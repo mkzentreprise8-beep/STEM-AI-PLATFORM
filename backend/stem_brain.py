@@ -303,6 +303,15 @@ logging.getLogger("httpx2").setLevel(logging.WARNING)
 
 db = StemDatabase()
 
+# Phase 10.1 — migrations éducatives isolées et non destructives.
+try:
+    from .education.education_database import upgrade as upgrade_education_schema, upgrade_lessons as upgrade_education_lessons
+except (ImportError, ValueError):
+    from education.education_database import upgrade as upgrade_education_schema, upgrade_lessons as upgrade_education_lessons
+
+upgrade_education_schema(db)
+upgrade_education_lessons(db)
+
 client = None
 
 try:
@@ -1785,6 +1794,83 @@ def reflechir(
             "STEM rencontre un problème technique. "
             "Vérifie ta connexion et réessaie."
         )
+
+
+
+def reflechir_stream(
+    question,
+    whatsapp_id,
+    nom="Utilisateur"
+):
+    """Génère et transmet les fragments Gemini au fur et à mesure.
+
+    Les messages et quotas ne sont enregistrés qu'après la génération complète.
+    """
+    try:
+        question = str(question or "").strip()
+        whatsapp_id = str(whatsapp_id or "").strip()
+
+        if not whatsapp_id:
+            yield "STEM : Identifiant utilisateur manquant."
+            return
+        if not question:
+            yield "STEM : Ton message est vide."
+            return
+        if len(question) > 12000:
+            yield "STEM : Ton message est trop long (maximum 12 000 caractères)."
+            return
+
+        # Les réponses institutionnelles restent déterministes et conservent
+        # exactement le comportement historique.
+        if question_sur_createur(question) or question_sur_specialite(question):
+            yield reflechir(question, whatsapp_id, nom)
+            return
+
+        if client is None:
+            yield "STEM : Le cerveau n'est pas initialisé."
+            return
+
+        utilisateur = identifier_utilisateur(whatsapp_id, nom)
+        if not utilisateur:
+            yield "STEM : Impossible de créer ton compte."
+            return
+        if utilisateur.get("status") != "active":
+            yield "STEM : Ton compte est suspendu. Contacte l'administrateur."
+            return
+
+        user_id = utilisateur["id"]
+        autorise, plan, nombre, limite = verifier_quota(user_id)
+        if not autorise:
+            yield (f"STEM : Tu as atteint ta limite quotidienne de {limite} messages "
+                   f"pour le forfait {plan}. Passe à un forfait supérieur pour continuer.")
+            return
+
+        prompt, user_id, conversation_id = construire_prompt(question, whatsapp_id, nom)
+        fragments = []
+        for chunk in client.models.generate_content_stream(model=MODEL, contents=prompt):
+            fragment = str(getattr(chunk, "text", None) or "")
+            if fragment:
+                fragments.append(fragment)
+                yield fragment
+
+        texte = "".join(fragments).strip()
+        if not texte:
+            texte = "Je n'ai pas pu produire une réponse. Réessaie."
+            yield texte
+
+        db.save_message(conversation_id, "user", question, user_id)
+        db.save_message(conversation_id, "assistant", texte, user_id)
+        db.add_usage(user_id)
+        memoriser_automatiquement(user_id, question)
+        logger.info("Message diffusé en streaming : utilisateur=%s plan=%s", whatsapp_id, plan)
+
+    except GeneratorExit:
+        # Le client a fermé la connexion : ne pas enregistrer une réponse incomplète.
+        logger.info("Streaming interrompu par le client : utilisateur=%s", whatsapp_id)
+        raise
+    except Exception:
+        logger.exception("Erreur pendant la génération streaming Gemini.")
+        raise
 
 
 def traiter_message(
