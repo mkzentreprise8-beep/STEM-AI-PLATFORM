@@ -16,10 +16,10 @@
 const STEM_CONFIG = {
     appName: "STEM",
     version: "2.5.8",
-    chatEndpoint: "/web/chat",
+    chatEndpoint: "/web/chat/stream",
     infoEndpoint: "/platform/info",
     maxMessageLength: 12000,
-    requestTimeout: 90000,
+    requestTimeout: 300000,
     fileRequestTimeout: 260000,
     storagePrefix: "stem_",
     maxConversations: 50
@@ -827,6 +827,9 @@ async function sendMessage(overrideMessage = null) {
         selectedFile ? STEM_CONFIG.fileRequestTimeout : STEM_CONFIG.requestTimeout
     );
 
+    let streamingArticle = null;
+    let streamingAnswer = "";
+
     try {
 
         let endpoint = STEM_CONFIG.chatEndpoint;
@@ -859,48 +862,71 @@ async function sendMessage(overrideMessage = null) {
 
         const response = await fetch(endpoint, requestOptions);
 
-        const data = await response.json().catch(
-            () => ({})
-        );
-
         if (requestId !== state.requestNumber) return;
 
         if (!response.ok) {
-
-            const detail =
-                data.detail ||
-                data.message ||
-                `Erreur HTTP ${response.status}`;
-
-            throw new Error(
-                typeof detail === "string"
-                    ? detail
-                    : "Une erreur est survenue sur le serveur."
-            );
+            const data = await response.json().catch(() => ({}));
+            const detail = data.detail || data.message || `Erreur HTTP ${response.status}`;
+            throw new Error(typeof detail === "string" ? detail : "Une erreur est survenue sur le serveur.");
         }
 
-        const answer =
-            data.answer ||
-            data.response ||
-            data.reply;
+        let answer = "";
+        if (!selectedFile) {
+            if (!response.body || !response.body.getReader) {
+                throw new Error("Ce navigateur ne permet pas l'affichage progressif des réponses.");
+            }
+            const assistantArticle = document.createElement("article");
+            assistantArticle.className = "message assistant is-streaming";
+            streamingArticle = assistantArticle;
+            const assistantContent = document.createElement("div");
+            assistantContent.className = "message-content";
+            const assistantText = document.createElement("div");
+            assistantText.className = "message-text";
+            assistantContent.appendChild(assistantText);
+            assistantArticle.appendChild(assistantContent);
+            elements.messagesContainer?.appendChild(assistantArticle);
 
-        if (
-            typeof answer !== "string" ||
-            !answer.trim()
-        ) {
-            throw new Error(
-                "STEM n'a pas retourné de réponse valide."
-            );
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = "";
+            let completed = false;
+            while (true) {
+                const part = await reader.read();
+                if (part.done) break;
+                buffer += decoder.decode(part.value, {stream: true});
+                const events = buffer.split(/\r?\n\r?\n/);
+                buffer = events.pop() || "";
+                for (const eventText of events) {
+                    const line = eventText.split(/\r?\n/).find(line => line.startsWith("data: "));
+                    if (!line) continue;
+                    let event;
+                    try { event = JSON.parse(line.slice(6)); } catch (_) { continue; }
+                    if (event.type === "chunk" && typeof event.text === "string") {
+                        answer += event.text;
+                        streamingAnswer = answer;
+                        document.getElementById("stemTypingIndicator")?.remove();
+                        assistantText.innerHTML = formatAssistantMessage(answer);
+                        scrollChatToBottom();
+                    } else if (event.type === "error") {
+                        throw new Error(event.message || "Erreur pendant la génération de STEM.");
+                    } else if (event.type === "done") {
+                        completed = true;
+                    }
+                }
+            }
+            buffer += decoder.decode();
+            if (!answer.trim()) throw new Error("STEM n'a pas retourné de réponse valide.");
+            if (!completed) throw new Error("La connexion a été interrompue avant la fin de la réponse.");
+            assistantArticle.classList.remove("is-streaming");
+            addStreamingFeedback(assistantArticle);
+        } else {
+            const data = await response.json().catch(() => ({}));
+            answer = data.answer || data.response || data.reply;
+            if (typeof answer !== "string" || !answer.trim()) {
+                throw new Error("STEM n'a pas retourné de réponse valide.");
+            }
+            addMessage("assistant", answer);
         }
-
-        if (
-            data.conversation_id !== undefined &&
-            data.conversation_id !== null
-        ) {
-            state.conversationId = data.conversation_id;
-        }
-
-        addMessage("assistant", answer);
         if (state.speechEnabled || state.liveMode) speakText(answer);
 
         if (selectedFile) {
@@ -930,7 +956,17 @@ async function sendMessage(overrideMessage = null) {
             : (error.message || "Une erreur de connexion est survenue.");
 
         // Une erreur doit rester visible dans le fil, pas seulement dans une notification éphémère.
-        addMessage("assistant", `Je n’ai pas pu terminer cette demande. ${errorMessage}`);
+        if (streamingArticle) {
+            streamingArticle.classList.remove("is-streaming");
+            const notice = document.createElement("p");
+            notice.className = "message-stream-error";
+            notice.textContent = streamingAnswer
+                ? "La génération a été interrompue. Cette réponse peut être incomplète."
+                : `STEM n’a pas pu commencer la réponse. ${errorMessage}`;
+            streamingArticle.querySelector(".message-content")?.appendChild(notice);
+        } else {
+            addMessage("assistant", `Je n’ai pas pu terminer cette demande. ${errorMessage}`);
+        }
         showNotification(errorMessage, "error");
 
         setConnectionStatus(false);
@@ -954,6 +990,25 @@ async function sendMessage(overrideMessage = null) {
 /* ==========================================================
    13. AFFICHAGE DES MESSAGES
    ========================================================== */
+
+function addStreamingFeedback(message) {
+    if (!message) return;
+    const feedback = document.createElement("div");
+    feedback.className = "message-feedback";
+    feedback.innerHTML = '<span>Cette réponse vous a-t-elle aidé ?</span><button type="button" data-rating="positive" aria-label="Réponse utile">Utile</button><button type="button" data-rating="negative" aria-label="Réponse non utile">À améliorer</button>';
+    feedback.querySelectorAll("button[data-rating]").forEach(button => button.addEventListener("click", async () => {
+        if (feedback.dataset.sent === "1") return;
+        button.disabled = true;
+        try {
+            const response = await fetch("/web/brain/feedback", {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify({rating:button.dataset.rating,category:"response_quality"})});
+            if (!response.ok) throw new Error("Retour non enregistré");
+            feedback.dataset.sent = "1";
+            feedback.querySelectorAll("button").forEach(b => {b.disabled = true; b.classList.toggle("selected", b === button);});
+            feedback.querySelector("span").textContent = "Merci pour votre retour.";
+        } catch (_) { button.disabled = false; showNotification("Votre retour n’a pas pu être enregistré.", "error"); }
+    }));
+    message.appendChild(feedback);
+}
 
 function addMessage(role, content, attachment = null, fileObject = null) {
 
