@@ -31,3 +31,11 @@ Mettre en place une boucle d'amélioration contrôlée fondée sur les retours e
 - Ajout dans « Intelligence STEM » du tableau de qualité par domaine, du formulaire de proposition, des filtres et des actions d’approbation/rejet avec note administrative.
 - Les décisions restent des validations humaines : aucune modification ni aucun réentraînement du modèle n’est déclenché.
 - Les routes API centrales restent la source d’autorité et appliquent le contrôle administrateur.
+
+## Affichage progressif des réponses (streaming)
+- Ajout d'une génération Gemini en flux avec `generate_content_stream` pour les messages texte.
+- Ajout des routes authentifiées `/app/chat/stream` (API centrale) et `/web/chat/stream` (proxy Web) utilisant Server-Sent Events.
+- Le navigateur lit le flux et actualise la bulle de réponse au fur et à mesure de l'arrivée des fragments.
+- Les messages complets sont enregistrés après génération ; une génération interrompue n'est pas enregistrée comme réponse complète.
+- Les analyses de fichiers conservent leur flux JSON existant ; seule la conversation texte utilise le nouveau streaming.
+- Les en-têtes anti-buffering et un délai d'attente adapté sont configurés pour le flux.

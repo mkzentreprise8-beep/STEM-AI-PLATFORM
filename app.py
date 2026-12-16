@@ -1,7 +1,7 @@
 
 # ==========================================================
 # STEM PLATFORM
-# VERSION 0.10.17
+# VERSION 0.10.18
 # CENTRAL BRAIN 2.5.4
 # DATABASE 2.4.1
 # API 1.7.2
@@ -41,7 +41,8 @@ from fastapi import (
 from fastapi.responses import (
     HTMLResponse,
     RedirectResponse,
-    StreamingResponse
+    StreamingResponse,
+    JSONResponse
 )
 
 from fastapi.staticfiles import StaticFiles
@@ -57,7 +58,7 @@ from pydantic import BaseModel, Field
 
 PLATFORM_NAME = "STEM PLATFORM"
 
-PLATFORM_VERSION = "0.10.17"
+PLATFORM_VERSION = "0.10.18"
 BRAIN_VERSION = "2.5.6"
 DATABASE_VERSION = "2.4.1"
 API_VERSION = "1.7.3"
@@ -1235,6 +1236,116 @@ async def web_admin_revoke_sessions(request: Request, user_id: int):
     return data
 
 
+# ==========================================================
+# 20. ESPACE ENSEIGNANT — STEM EDUCATION PHASE 10.2
+# ==========================================================
+
+@app.get("/teacher", response_class=HTMLResponse)
+async def teacher_dashboard(request: Request):
+    user = await obtenir_utilisateur_connecte(request)
+    if not user:
+        return RedirectResponse(url="/login?message=Connectez-vous%20pour%20acc%C3%A9der%20%C3%A0%20l%E2%80%99espace%20enseignant", status_code=303)
+    return afficher_page(
+        request,
+        "education_teacher.html",
+        {"user": user},
+    )
+
+
+async def proxy_education_api(request: Request, method: str, endpoint: str, payload=None):
+    """Relaye une requête éducative vers l'API centrale sans exposer sa clé."""
+    session = obtenir_session_web(request)
+    if not session:
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Connexion requise."},
+        )
+
+    status, data = await requete_stem_api(
+        method,
+        "/app/education/" + endpoint.lstrip("/"),
+        payload=payload,
+        token=session["token"],
+    )
+    if data is None:
+        data = {"detail": "Réponse vide du service éducatif."}
+    return JSONResponse(status_code=status, content=data)
+
+
+@app.get("/web/education/status")
+async def web_education_status(request: Request):
+    return await proxy_education_api(request, "GET", "status")
+
+
+@app.get("/web/education/teacher-profile")
+async def web_education_teacher_profile(request: Request):
+    return await proxy_education_api(request, "GET", "teacher-profile")
+
+
+@app.put("/web/education/teacher-profile")
+async def web_education_save_teacher_profile(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"detail": "Corps JSON invalide."})
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=422, content={"detail": "Objet JSON attendu."})
+    return await proxy_education_api(request, "PUT", "teacher-profile", payload)
+
+
+@app.get("/web/education/institutions")
+async def web_education_institutions(request: Request):
+    return await proxy_education_api(request, "GET", "institutions")
+
+
+@app.post("/web/education/institutions")
+async def web_education_create_institution(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"detail": "Corps JSON invalide."})
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=422, content={"detail": "Objet JSON attendu."})
+    return await proxy_education_api(request, "POST", "institutions", payload)
+
+
+@app.get("/web/education/classes")
+async def web_education_classes(request: Request):
+    return await proxy_education_api(request, "GET", "classes")
+
+
+@app.post("/web/education/classes")
+async def web_education_create_class(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"detail": "Corps JSON invalide."})
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=422, content={"detail": "Objet JSON attendu."})
+    return await proxy_education_api(request, "POST", "classes", payload)
+
+
+@app.get("/web/education/lessons")
+async def web_education_lessons(request: Request):
+    return await proxy_education_api(request, "GET", "lessons")
+
+
+@app.post("/web/education/lessons")
+async def web_education_create_lesson(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"detail": "Corps JSON invalide."})
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=422, content={"detail": "Objet JSON attendu."})
+    return await proxy_education_api(request, "POST", "lessons", payload)
+
+
+@app.get("/web/education/lessons/{lesson_id}")
+async def web_education_get_lesson(request: Request, lesson_id: int):
+    return await proxy_education_api(request, "GET", f"lessons/{lesson_id}")
+
+
 @app.get("/platform", response_class=HTMLResponse)
 async def platform(request: Request):
 
@@ -1347,6 +1458,69 @@ async def web_chat(
         "response": answer,
         "conversation_id": data.conversation_id
     }
+
+
+@app.post("/web/chat/stream")
+async def web_chat_stream(data: ChatRequest, request: Request):
+    message = data.message.strip()
+    language_names = {
+        "fr-FR": "français", "en-US": "anglais", "es-ES": "espagnol",
+        "sw-KE": "swahili", "ln-CD": "lingala", "pt-PT": "portugais",
+        "de-DE": "allemand", "it-IT": "italien", "ar-SA": "arabe",
+        "zh-CN": "chinois mandarin"
+    }
+    if not message:
+        raise HTTPException(status_code=400, detail="Message vide.")
+    language_name = language_names.get(data.language, "français")
+    message = f"[Consigne de langue : réponds en {language_name}, sauf si l'utilisateur demande explicitement une autre langue.]\n\n{message}"
+
+    session = obtenir_session_web(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Connexion nécessaire.")
+
+    headers = obtenir_entetes_api(session["token"])
+    headers["Accept"] = "text/event-stream"
+    client = httpx.AsyncClient(timeout=httpx.Timeout(300.0), follow_redirects=False)
+    try:
+        upstream_request = client.build_request(
+            "POST", f"{API_URL}/app/chat/stream",
+            json={"message": message}, headers=headers
+        )
+        upstream = await client.send(upstream_request, stream=True)
+        if upstream.status_code >= 400:
+            body = await upstream.aread()
+            status_code = upstream.status_code
+            await upstream.aclose()
+            await client.aclose()
+            try:
+                error_data = __import__("json").loads(body.decode("utf-8"))
+                detail = error_data.get("detail", "Erreur sur le service STEM.")
+            except Exception:
+                detail = "Erreur sur le service STEM."
+            raise HTTPException(status_code=status_code, detail=detail)
+    except HTTPException:
+        raise
+    except httpx.TimeoutException:
+        await client.aclose()
+        raise HTTPException(status_code=504, detail="STEM met trop de temps à répondre.")
+    except httpx.RequestError:
+        await client.aclose()
+        logger.exception("Connexion streaming à STEM impossible.")
+        raise HTTPException(status_code=502, detail="Connexion à STEM impossible.")
+
+    async def relay():
+        try:
+            async for chunk in upstream.aiter_raw():
+                if chunk:
+                    yield chunk
+        finally:
+            await upstream.aclose()
+            await client.aclose()
+
+    return StreamingResponse(
+        relay(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "Connection": "keep-alive"}
+    )
 
 
 @app.get("/web/history")

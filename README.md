@@ -730,3 +730,36 @@ La Phase 9 ajoute une boucle d'amélioration contrôlée : indicateurs de retour
 
 ## Phase 9 — apprentissage continu contrôlé
 La console « Intelligence STEM » permet de consulter les retours qualité par domaine, de soumettre des propositions et de les approuver ou rejeter avec une note. Les actions passent par des routes proxy utilisant la session web, puis par les routes centrales protégées administrateur. Une approbation ne modifie pas le modèle et ne lance aucun réentraînement automatique.
+
+### Affichage progressif des réponses
+Les conversations texte utilisent un flux Gemini (`generate_content_stream`) relayé par des événements SSE depuis l'API centrale jusqu'au navigateur. La réponse s'affiche au fil de sa génération. Les analyses de fichiers conservent leur route dédiée et leur comportement existant.
+
+---
+
+## STEM 0.10.18 — Phase 10.1 (fondations éducatives)
+
+La Phase 10.1 ajoute un socle éducatif séparé : profils enseignants liés aux comptes STEM existants, établissements et classes avec contrôle de propriété. Les routes sont authentifiées sous `/app/education`.
+
+Routes disponibles :
+- `GET /app/education/status`
+- `GET /app/education/teacher-profile`
+- `PUT /app/education/teacher-profile` — `preferred_language` : `fr`, `ln` ou `sw` ; `institution_name` facultatif.
+- `GET /app/education/institutions`
+- `POST /app/education/institutions` — `name`, `institution_type` facultatif (`school`, `training_center`, `other`), `province`, `city`.
+- `GET /app/education/classes`
+- `POST /app/education/classes` — `name`, `education_level` (`primary`, `secondary`, `vocational`, `other`), `language` (`fr`, `ln`, `sw`), `school_year` et `institution_id` facultatifs.
+
+La migration est appliquée au démarrage après l'initialisation de la base existante. Pour l'annuler explicitement, importer `downgrade` depuis `backend.education.education_database` et lui passer l'instance `StemDatabase`. Cette opération supprime les tables et données éducatives de Phase 10.1 uniquement ; effectuer une sauvegarde avant toute annulation.
+
+Les tests locaux se lancent avec `python -m unittest discover -s tests -v`. La réussite locale ne vaut pas validation de Render, PostgreSQL hébergé ou Gemini réel.
+
+## STEM 0.10.18 — Phase 10.2 (espace enseignant)
+
+L'interface enseignant est disponible à `/teacher` après connexion. Elle permet de gérer le profil enseignant, les établissements créés par le compte et les classes de ce compte. Les appels du navigateur passent par les routes `/web/education/*`, qui transmettent la session existante à l'API centrale `/app/education/*`.
+
+Cette étape ne comprend pas encore les leçons, évaluations, dossiers élèves, notes, bulletins, export PDF ni le fonctionnement hors ligne complet. L'espace est conçu d'abord pour l'enseignant ; les élèves n'ont pas besoin d'un téléphone ou d'un compte personnel.
+
+
+## Phase 10.3 — Préparation des cours
+
+La Phase 10.3 ajoute la création et la consultation de fiches de leçon privées dans l’espace enseignant. Les leçons sont liées au compte enseignant et peuvent être associées à une classe appartenant à ce compte. Voir `PHASE10_3_CHANGELOG.md`.
