@@ -768,3 +768,13 @@ La Phase 10.3 ajoute la création et la consultation de fiches de leçon privée
 ## Phase 10.5 — Résilience du chat
 
 La plateforme Web tente le streaming via `/app/chat/stream`. Si une ancienne API centrale renvoie HTTP 404 sur cette route, elle utilise `/app/chat` comme solution de compatibilité et renvoie la réponse au navigateur au format SSE. Si les deux routes sont introuvables, le journal Render indique de vérifier `STEM_API_URL` et le déploiement de l’API.
+
+## Phase 10.6 — Assistant pédagogique enseignant
+
+L'espace `/teacher` comprend maintenant un assistant pédagogique : les matières sont regroupées à partir des leçons enregistrées, un enseignant peut sélectionner un cours, demander des pistes d'amélioration et discuter avec STEM. Les propositions privilégient des activités réalisables en classe avec tableau, craie, cahiers, papier et travail en groupe, sans supposer que les élèves disposent d'un téléphone.
+
+Routes ajoutées :
+- API centrale authentifiée : `/app/education/advisor`
+- Relais de la plateforme Web : `/web/education/advisor`
+
+Les cours sont vérifiés côté serveur pour s'assurer qu'ils appartiennent à l'enseignant connecté. Les conseils générés doivent être vérifiés par l'enseignant et ne remplacent pas les programmes officiels ni sa responsabilité pédagogique.

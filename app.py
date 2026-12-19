@@ -1346,6 +1346,17 @@ async def web_education_get_lesson(request: Request, lesson_id: int):
     return await proxy_education_api(request, "GET", f"lessons/{lesson_id}")
 
 
+@app.post("/web/education/advisor")
+async def web_education_advisor(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"detail": "Corps JSON invalide."})
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=422, content={"detail": "Objet JSON attendu."})
+    return await proxy_education_api(request, "POST", "advisor", payload)
+
+
 @app.get("/platform", response_class=HTMLResponse)
 async def platform(request: Request):
 
