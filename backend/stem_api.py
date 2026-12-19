@@ -3329,6 +3329,7 @@ app.include_router(
     create_education_router(
         get_db=brain.obtenir_base,
         require_user=_require_app_user,
+        brain=brain,
     )
 )
 
